@@ -17,6 +17,9 @@
 #   --file PATH    manifest のパス (既定: $HOME/.config/skills/skills.json)
 #   -h, --help     print help
 #
+# 環境変数:
+#   SKILLS_JOBS    同時に install する skill 数 (既定: 6)
+#
 # manifest (JSON):
 #   {
 #     "repos": {
@@ -48,6 +51,9 @@ Options:
   -y, --yes      --prune の確認をスキップする
   --file PATH    manifest のパス (既定: $HOME/.config/skills/skills.json)
   -h, --help     print help
+
+Environment:
+  SKILLS_JOBS    同時に install する skill 数 (既定: 6)
 EOF
 }
 
@@ -241,7 +247,9 @@ latest_tag() {
     printf '%s' "$_lt_tag"
 }
 
-cut -d '|' -f1 "$ENTRIES" | sort -u >"$WORK_DIR/repos"
+# 全 skill が version 指定済みの repo は latest を解決する必要がないため,
+# version が 1 つでも空の repo だけを対象にする (gh api の往復を省く)。
+awk -F '|' '$2 == "" && $4 == "" { print $1 }' "$ENTRIES" | sort -u >"$WORK_DIR/repos"
 while IFS= read -r _lt_repo; do
     [ -n "$_lt_repo" ] || continue
     _lt_tag=$(latest_tag "$_lt_repo")
@@ -387,15 +395,17 @@ install_skill() {
     rm -rf "$_is_tmp_claude" "$_is_tmp_agents"
     mkdir -p "$_is_tmp_claude" "$_is_tmp_agents"
 
+    # --dir 指定時は --agent が出力内容に影響しない (claude-code と
+    # github-copilot は同一ツリーになる)。install は 1 回だけ行い,
+    # もう一方の host へはコピーして gh api の呼び出しを半減させる。
     if [ -n "$_is_target" ]; then
         gh skill install "$_is_repo" "$_is_skill" --dir "$_is_tmp_claude" --agent claude-code --force \
             --pin "$_is_target" </dev/null
-        gh skill install "$_is_repo" "$_is_skill" --dir "$_is_tmp_agents" --agent github-copilot --force \
-            --pin "$_is_target" </dev/null
     else
         gh skill install "$_is_repo" "$_is_skill" --dir "$_is_tmp_claude" --agent claude-code --force </dev/null
-        gh skill install "$_is_repo" "$_is_skill" --dir "$_is_tmp_agents" --agent github-copilot --force </dev/null
     fi
+
+    cp -Rp "$_is_tmp_claude/$_is_leaf" "$_is_tmp_agents/$_is_leaf"
 
     mkdir -p "$CLAUDE_ROOT" "$AGENTS_ROOT"
     rm -rf "${CLAUDE_ROOT:?}/${_is_leaf:?}" "${AGENTS_ROOT:?}/${_is_leaf:?}"
@@ -483,6 +493,9 @@ fi
 
 _drift=0
 _changed=0
+_failed=0
+INSTALL_LIST="$WORK_DIR/install-list"
+: >"$INSTALL_LIST"
 
 while IFS='|' read -r _repo _repo_version _skill _skill_version <&3; do
     _leaf=${_skill##*/}
@@ -526,9 +539,8 @@ while IFS='|' read -r _repo _repo_version _skill _skill_version <&3; do
         printf 'ok: %s (%s)\n' "$_skill" "$_installed"
         ;;
     *)
-        printf 'install: %s %s (%s)\n' "$_repo" "$_skill" "${_target:-HEAD}"
-        install_skill "$_repo" "$_skill" "$_target" "$_leaf"
-        _changed=$((_changed + 1))
+        # 実際の install はループ後にまとめて並列実行する。
+        printf '%s|%s|%s|%s\n' "$_repo" "$_skill" "$_target" "$_leaf" >>"$INSTALL_LIST"
         ;;
     esac
 done 3<"$ENTRIES"
@@ -551,8 +563,60 @@ if [ "$MODE" = check ]; then
     exit 0
 fi
 
+# 宣言された skill を並列に install する。gh skill install はファイルごとに
+# 逐次 gh api を叩くため, skill 間の並列化で大幅に短縮できる。
+JOBS=${SKILLS_JOBS:-6}
+case "$JOBS" in
+'' | *[!0-9]*) JOBS=6 ;;
+esac
+[ "$JOBS" -ge 1 ] || JOBS=1
+
+if [ -s "$INSTALL_LIST" ]; then
+    _pids=''
+    _running=0
+    # POSIX sh には wait -n が無いため, JOBS 件たまるごとに全件 wait する。
+    while IFS='|' read -r _repo _skill _target _leaf <&3; do
+        (
+            install_skill "$_repo" "$_skill" "$_target" "$_leaf" \
+                >"$WORK_DIR/log-$_leaf" 2>&1 &&
+                : >"$WORK_DIR/ok-$_leaf"
+        ) &
+        _pids="$_pids $!"
+        _running=$((_running + 1))
+        if [ "$_running" -ge "$JOBS" ]; then
+            for _p in $_pids; do
+                wait "$_p" || true
+            done
+            _pids=''
+            _running=0
+        fi
+    done 3<"$INSTALL_LIST"
+    for _p in $_pids; do
+        wait "$_p" || true
+    done
+
+    # 元の宣言順で結果を表示する (並列実行中の出力は混ざるため)。
+    while IFS='|' read -r _repo _skill _target _leaf <&3; do
+        if [ -f "$WORK_DIR/ok-$_leaf" ]; then
+            printf 'installed: %s (%s)\n' "$_skill" "${_target:-HEAD}"
+            _changed=$((_changed + 1))
+        else
+            printf 'failed: %s (%s)\n' "$_skill" "${_target:-HEAD}" >&2
+            if [ -f "$WORK_DIR/log-$_leaf" ]; then
+                sed 's/^/    /' "$WORK_DIR/log-$_leaf" >&2 || true
+            fi
+            _failed=$((_failed + 1))
+        fi
+    done 3<"$INSTALL_LIST"
+fi
+
 if [ "$PRUNE" -eq 1 ]; then
     prune_undeclared
+fi
+
+if [ "$_failed" -ne 0 ]; then
+    echo "Done: ${_changed} skill(s) installed, ${_failed} failed." >&2
+    exit 1
 fi
 
 if [ "$_changed" -eq 0 ]; then
