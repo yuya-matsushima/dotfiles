@@ -1,7 +1,7 @@
 {
   "repos": {
     "fillin-inc/internal-skills": {
-      "version": "v0.11.1",
+      "version": "v0.11.7",
       "skills": [
         "agents-init",
         "commit",
