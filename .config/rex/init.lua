@@ -135,7 +135,9 @@ rex.bind("shift+f2", "session.rename")
 
 rex.bind(p("g"), "lazygit_float")
 rex.bind(p("shift+/"), "client.key_hints.show") -- ?
-rex.bind(p("p"), "client.palette.toggle")
+-- herdr-app は prefix p をパレットにしているが, vim / tmux に合わせて p は貼り付けにし,
+-- パレットは vim のコマンドラインと同じ : (herdr-app の元の割り当て) に置く
+rex.bind(p("shift+;"), "client.palette.toggle") -- :
 rex.bind(p("b"), "client.sidebar.toggle")
 rex.bind(p("[Slash]"), "client.find.open")
 rex.bind(p("shift+o"), "pane.go_to")
@@ -144,6 +146,8 @@ rex.bind(p("shift+r"), "client.config.reload") -- tmux: prefix r (reload)
 
 -- tmux: prefix y (copy-mode)
 rex.bind(p("y"), "pane.copy_mode.enter")
+-- tmux: prefix p (paste-buffer)
+rex.bind(p("p"), "pane.paste")
 
 rex.bind("ctrl+,", "client.settings")
 
