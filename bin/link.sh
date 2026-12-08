@@ -64,6 +64,7 @@ TARGETS=( \
          ".config/herdr-app/mods/launcher-menu" \
          ".config/herdr-app/mods/tabs-plus" \
          ".config/herdr-app/mods/lazygit-popup" \
+         ".config/rex/init.lua" \
          ".hammerspoon" \
          ".markdownlint.yml" \
          ".claude/hooks" \
