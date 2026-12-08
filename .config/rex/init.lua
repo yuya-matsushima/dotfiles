@@ -11,18 +11,15 @@ local function p(key)
   return prefix .. ">" .. key
 end
 
--- 現在のペインの作業ディレクトリ。シェルが報告した pwd が無ければ前面プロセスの cwd を使う。
-local function current_cwd(ctx)
-  local ok, block = pcall(rex.block, ctx and ctx.block_id)
-  if ok and block then
-    local okp, pwd = pcall(function() return block:pwd() end)
-    if okp and type(pwd) == "table" and type(pwd.path) == "string" then
-      return pwd.path
-    end
-    local okc, proc = pcall(function() return block:process() end)
-    if okc and type(proc) == "table" and proc.foreground and proc.foreground.cwd then
-      return proc.foreground.cwd
-    end
+-- init.lua の action / キー関数の中では rex.block が関数ではなく { call = ... } だけを持つため,
+-- フォーカス中のペインへのメソッド呼び出しは rex.block.call(creator, method, args) で行う。
+local TERMINAL = "com.superlogical.terminal"
+
+-- 現在のペインの前面プロセスの作業ディレクトリ (取れなければ $HOME)
+local function current_cwd()
+  local ok, proc = pcall(rex.block.call, TERMINAL, "process", {})
+  if ok and type(proc) == "table" and proc.foreground and proc.foreground.cwd then
+    return proc.foreground.cwd
   end
   return os.getenv("HOME")
 end
@@ -30,7 +27,7 @@ end
 -- 端末へバイト列を直接書き込む (readline 向けの単語移動・行削除など)
 local function send_bytes(data)
   return function()
-    rex.block():write({ data = data })
+    rex.block.call(TERMINAL, "write", { data = data })
     return true
   end
 end
@@ -51,7 +48,7 @@ rex.action({
       layout = rex.layout.block({
         flavor = "com.superlogical.terminal.shell",
         -- interactive: ~/.zshrc の mise activate を通して PATH を揃える
-        options = { command = { "lazygit" }, cwd = current_cwd(ctx), interactive = true },
+        options = { command = { "lazygit" }, cwd = current_cwd(), interactive = true },
       }),
     })
   end,
