@@ -44,7 +44,7 @@
     "ctrl-e g": "mod.open:lazygit-popup",
 
     "ctrl-e ?": "app.help",
-    "ctrl-e p": "app.palette",
+    "ctrl-e :": "app.palette",
     "ctrl-e b": "layout.toggle:sidebar",
     "ctrl-e space": "layout.switch",
 
@@ -70,6 +70,7 @@
     "cmd-alt-h": "app.hide_others"
   },
   "terminal": {
+    "ctrl-e p": "terminal.paste",
     "ctrl-e /": "terminal.search",
 
     "cmd-c": "terminal.copy",
