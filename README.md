@@ -53,6 +53,9 @@ Omarchy のシェルプラグインは `omarchy/plugins.txt` で宣言し, `make
 または `make omarchy_plugins` で導入・有効化します (OpenCode Go の使用量,
 Lock Screen Explorer, KeyCastr 代替の Keystrokes など)。
 
+Rex (AI エージェント向けターミナル) は `make omarchy_rex` で導入し, `rex server install`
+でこのマシンを SSH 経由のリモートホストとして使えるようにします (`make omarchy` に含まれます)。
+
 詳細 (zsh 導入・`chsh` の注意点・OS 別オーバーレイ) は [docs/omarchy.md](docs/omarchy.md) を参照してください。
 
 ## コーディングエージェントの共通設定例
