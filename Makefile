@@ -83,6 +83,7 @@ omarchy: ## Setup for Linux (omarchy / Arch) machine
 	$(MAKE) link
 	$(MAKE) omarchy_superwhisper_remove
 	$(MAKE) omarchy_hex
+	$(MAKE) omarchy_rex
 
 .PHONY: omarchy_superwhisper_remove
 omarchy_superwhisper_remove: ## Remove Superwhisper (package, panel, config, models)
@@ -95,6 +96,10 @@ omarchy_plugins: ## Install/enable Omarchy shell plugins
 .PHONY: omarchy_hex
 omarchy_hex: ## Install Hex voice dictation and select it as the dictation backend
 	sh ./bin/omarchy/hex.sh
+
+.PHONY: omarchy_rex
+omarchy_rex: ## Install Rex and enable its personal server for remote SSH use
+	sh ./bin/omarchy/rex.sh
 
 .PHONY: hex_sync
 hex_sync: ## Sync Hex vocabulary and replacements from hex/*.json
