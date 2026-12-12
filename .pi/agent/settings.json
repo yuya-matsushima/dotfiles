@@ -1,4 +1,6 @@
 {
+  "collapseChangelog": true,
+  "quietStartup": true,
   "$schema": "https://pi.dev/schemas/settings.schema.json",
   "defaultProvider": "opencode-go",
   "defaultModel": "gpt-6-luna",
