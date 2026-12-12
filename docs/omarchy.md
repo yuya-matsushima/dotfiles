@@ -16,7 +16,6 @@ make omarchy
 3. `make link` : `$HOME` 配下への symlink 作成
 4. `make omarchy_superwhisper_remove` : Superwhisper の削除 (パッケージ・バーパネル・設定/モデル)
 5. `make omarchy_hex` : Hex の導入, dictation バックエンドの選択, SenseVoice Small の設定
-6. `make omarchy_rex` : Rex の導入と, SSH 経由のリモート接続用サーバーの設定
 
 ## Omarchy 4.5 への更新 (4.0.6 → 4.5.0)
 
@@ -124,42 +123,6 @@ cli.sh には含めていません)。
 - `pngpaste` / `font-symbols-only-nerd-font` など macOS 専用ツールは含めません。
 - 公式リポジトリに無いツール (`diff-pdf-git`) は AUR から
   導入します。AUR ヘルパー (`omarchy` / `yay`) が無い環境では自動的に skip されます。
-
-## Rex (`bin/omarchy/rex.sh`)
-
-Rex は AI エージェント向けのターミナルです。このマシンに Rex を導入し, 別マシンの
-Rex クライアントから SSH 経由で接続できるリモートホストとして設定します。
-
-```sh
-make omarchy_rex    # 単体で実行する場合 (`make omarchy` にも含まれる)
-```
-
-`bin/omarchy/rex.sh` は次を行います。
-
-1. 未導入なら公式インストーラで Rex を導入する。Rex は Arch 公式にも AUR にも
-   無いため, 専用リポジトリ (`/etc/pacman.d/rex.conf`) を追加する。Omarchy では
-   インストーラが `pacman -Syu` を避け, Rex パッケージだけを導入する。
-2. `rex server install` を実行し, `rex.socket` (systemd ユーザーユニット) を有効化
-   する。可能なら linger も有効になり, ログアウト中もサーバーが動く。
-3. `sshd` が有効か確認する。無効な場合は有効化コマンドを表示するだけで, 自動では
-   有効化しない (SSH の公開は意図的に手動とする)。
-
-クライアント側 (Rex for Mac / 別マシンの `rex`) からは次のように接続します。
-
-```sh
-rex -S ssh://$USER@<このマシンのホスト名> ls
-rex hosts add <ラベル> ssh://$USER@<このマシンのホスト名>
-```
-
-初回接続時に `rex.socket` がサーバーを起動します。SSH の鍵は通常の `sshd` の設定を
-そのまま使うため, 事前にクライアントの公開鍵を `~/.ssh/authorized_keys` に登録して
-ください。Rex は接続元の SSH ログインをそのまま信頼するため, 接続できる相手は
-このアカウントとして何でも実行できます。信頼できるネットワークと鍵だけで使って
-ください。
-
-Rex の更新は `omarchy update` が行います。`omarchy refresh pacman` や
-`omarchy channel set` が `/etc/pacman.conf` を置き換えると Rex のリポジトリが
-消えるため, その場合は `make omarchy_rex` を再実行してください。
 
 ## zsh の導入とログインシェル変更
 
