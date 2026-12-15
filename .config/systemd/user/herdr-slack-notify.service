@@ -1,0 +1,13 @@
+[Unit]
+Description=Herdr status notifications to Slack
+After=default.target
+
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/herdr-slack-notify/env
+ExecStart=/bin/sh %h/.local/bin/herdr-slack-notify
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
