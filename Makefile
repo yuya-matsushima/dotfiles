@@ -96,6 +96,16 @@ omarchy_plugins: ## Install/enable Omarchy shell plugins
 omarchy_hex: ## Install Hex voice dictation and select it as the dictation backend
 	sh ./bin/omarchy/hex.sh
 
+.PHONY: herdr_slack_notify
+herdr_slack_notify: ## Install and start Herdr -> Slack notifier (systemd user service)
+	systemctl --user daemon-reload
+	systemctl --user enable --now herdr-slack-notify.service
+
+.PHONY: herdr_slack_notify_uninstall
+herdr_slack_notify_uninstall: ## Disable Herdr -> Slack notifier (systemd user service)
+	systemctl --user disable --now herdr-slack-notify.service || true
+	systemctl --user daemon-reload
+
 .PHONY: hex_sync
 hex_sync: ## Sync Hex vocabulary and replacements from hex/*.json
 	sh ./bin/hex_sync.sh sync

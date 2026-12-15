@@ -53,6 +53,7 @@ TARGETS=( \
          ".config/nvim" \
          ".config/opencode" \
          ".config/herdr/config.toml" \
+         ".config/systemd/user/herdr-slack-notify.service" \
          ".config/herdr-app/keys.json" \
          ".config/herdr-app/programs.json" \
          ".config/herdr-app/layouts/hub.json" \
@@ -258,6 +259,24 @@ else
   if [ -L "$SKILLS_SCRIPT_DEST" ]; then
     echo "unlink: $SKILLS_SCRIPT_DEST"
     unlink "$SKILLS_SCRIPT_DEST"
+  fi
+fi
+
+# Herdr の状態通知スクリプトは systemd unit から ~/.local/bin 経由で起動する。
+HERDR_NOTIFY_SOURCE=$CURRENT_DIR/bin/herdr-slack-notify.sh
+HERDR_NOTIFY_DEST=$HOME/.local/bin/herdr-slack-notify
+if [[ $MODE == "link" ]]; then
+  mkdir -p "$(dirname "$HERDR_NOTIFY_DEST")"
+  if [ -L "$HERDR_NOTIFY_DEST" ] || [ ! -e "$HERDR_NOTIFY_DEST" ]; then
+    echo "link: $HERDR_NOTIFY_DEST -> $HERDR_NOTIFY_SOURCE"
+    ln -sfn "$HERDR_NOTIFY_SOURCE" "$HERDR_NOTIFY_DEST"
+  else
+    echo "skip (exists): $HERDR_NOTIFY_DEST"
+  fi
+else
+  if [ -L "$HERDR_NOTIFY_DEST" ]; then
+    echo "unlink: $HERDR_NOTIFY_DEST"
+    unlink "$HERDR_NOTIFY_DEST"
   fi
 fi
 
