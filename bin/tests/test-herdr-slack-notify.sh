@@ -23,8 +23,12 @@ sleep 5
 EOF
 chmod +x "$FAKE_HC"
 
+AWAY="$TMP/away"
+touch "$AWAY"
+
 OUT="$TMP/out.log"
-HC_BIN="$FAKE_HC" SLACK_WEBHOOK_URL="" sh "$SCRIPT" --dry-run >/dev/null 2>"$OUT" &
+HERDR_NOTIFY_AWAY_FILE="$AWAY" HC_BIN="$FAKE_HC" SLACK_WEBHOOK_URL="" \
+    sh "$SCRIPT" --dry-run >/dev/null 2>"$OUT" &
 PID=$!
 i=0
 while [ "$i" -lt 30 ] && ! grep -Fq "完了" "$OUT" 2>/dev/null; do
@@ -62,8 +66,8 @@ fi
 
 # HERDR_NOTIFY_DETAIL=1 のときだけ自由文の詳細を含める。
 OUT2="$TMP/out2.log"
-HERDR_NOTIFY_DETAIL=1 HC_BIN="$FAKE_HC" SLACK_WEBHOOK_URL="" \
-    sh "$SCRIPT" --dry-run >/dev/null 2>"$OUT2" &
+HERDR_NOTIFY_DETAIL=1 HERDR_NOTIFY_AWAY_FILE="$AWAY" HC_BIN="$FAKE_HC" \
+    SLACK_WEBHOOK_URL="" sh "$SCRIPT" --dry-run >/dev/null 2>"$OUT2" &
 PID=$!
 i=0
 while [ "$i" -lt 30 ] && ! grep -Fq "完了" "$OUT2" 2>/dev/null; do
@@ -89,6 +93,7 @@ EOF
 chmod +x "$TMP/bin/curl"
 OUT3="$TMP/out3.log"
 PATH="$TMP/bin:$PATH" CURL_ARGS_FILE="$ARGS" \
+    HERDR_NOTIFY_AWAY_FILE="$AWAY" \
     SLACK_WEBHOOK_URL="https://hooks.slack.com/services/TEST/SECRET" \
     HC_BIN="$FAKE_HC" sh "$SCRIPT" >/dev/null 2>"$OUT3" &
 PID=$!
@@ -105,6 +110,30 @@ if ! grep -Fq "sent notification" "$OUT3"; then
 fi
 if grep -Fq "SECRET" "$ARGS" 2>/dev/null || grep -Fq "SECRET" "$OUT3" 2>/dev/null; then
     echo "FAIL: webhook URL leaked in argv or log" >&2
+    fail=1
+fi
+
+# PC 操作中 (away マーカー無し) は保留し、away になったら送る。
+AWAY4="$TMP/away-presence"
+OUT4="$TMP/out4.log"
+HERDR_NOTIFY_AWAY_FILE="$AWAY4" HERDR_NOTIFY_POLL_SECONDS=0.2 \
+    HC_BIN="$FAKE_HC" SLACK_WEBHOOK_URL="" sh "$SCRIPT" --dry-run >/dev/null 2>"$OUT4" &
+PID=$!
+sleep 0.8
+if grep -Fq "dry-run: Herdr:" "$OUT4" 2>/dev/null; then
+    echo "FAIL: notification should be held while PC is active" >&2
+    fail=1
+fi
+touch "$AWAY4"
+i=0
+while [ "$i" -lt 30 ] && ! grep -Fq "完了" "$OUT4" 2>/dev/null; do
+    sleep 0.1
+    i=$((i + 1))
+done
+kill "$PID" 2>/dev/null || true
+wait "$PID" 2>/dev/null || true
+if ! grep -Fq "dry-run: Herdr: project / 1 / existing (probe) — 完了" "$OUT4"; then
+    echo "FAIL: expected notification after becoming away" >&2
     fail=1
 fi
 

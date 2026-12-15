@@ -54,6 +54,7 @@ TARGETS=( \
          ".config/opencode" \
          ".config/herdr/config.toml" \
          ".config/systemd/user/herdr-slack-notify.service" \
+         ".config/systemd/user/herdr-swayidle.service" \
          ".config/herdr-app/keys.json" \
          ".config/herdr-app/programs.json" \
          ".config/herdr-app/layouts/hub.json" \
