@@ -19,9 +19,12 @@ gcloud = "latest"
 aws-sam = "latest"
 terraform = "latest"
 tflint = "latest"
-# AI CLI (omarchy 側 config と揃える。codex は mise registry 経由で aqua 版を取得)
-codex = "latest"
-claude = "latest"
+# AI CLI (macOS のみ)。Linux (omarchy) では claude / codex を pacman パッケージと
+# agent-accounts の dispatcher が管理する。os を指定しないと dotfiles リポジトリ内で
+# このファイルが project config としても読まれ, mise が shim を作って dispatcher と
+# 衝突し "shim fallback recursion detected" になる。
+claude = { version = "latest", os = ["macos"] }
+codex = { version = "latest", os = ["macos"] }
 # global npm パッケージ (旧: asdf node lts への npm i -g)
 # @github/copilot は Homebrew cask copilot-cli に一本化
 "npm:ccusage" = "latest"
