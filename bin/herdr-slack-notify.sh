@@ -10,6 +10,9 @@
 #   - `hc events --json` を常駐で購読 (初期スナップショットは通知しない)
 #   - 状態が blocked / error / done に変化したときだけ通知
 #   - 同じ状態の連続や初期状態はデデュープ
+#   - PC 操作中 (離席判定ファイルが無く、セッションもロックされていない) は保留し、
+#     idle 判定 (swayidle が 180 秒無操作で作成する away ファイル) またはロックで送信
+#   - 送信待ちの間に状態が変わったら保留をキャンセル
 #   - Webhook URL は環境変数 SLACK_WEBHOOK_URL から読む (ログに出さない)
 #
 # Webhook URL は公開リポジトリに置かず、リポジトリ外の
@@ -25,6 +28,9 @@
 #   HERDR_NOTIFY_DRY_RUN=1             送信せずログだけ出す
 #   HERDR_NOTIFY_STATES=blocked,error,done  通知対象の状態
 #   HERDR_NOTIFY_DETAIL=1              status.msg / title の自由文も通知に含める
+#   HERDR_NOTIFY_DELAY_SECONDS=0       状態変化から通知までの追加遅延 (秒)
+#   HERDR_NOTIFY_POLL_SECONDS=5        保留中の離席判定を確認する間隔 (秒)
+#   HERDR_NOTIFY_AWAY_FILE             swayidle が置く away マーカーのパス
 #   HC_BIN=hc                          hc コマンドのパス
 # ============================================================================
 
@@ -33,6 +39,10 @@ set -eu
 DRY_RUN=${HERDR_NOTIFY_DRY_RUN:-0}
 TARGET_STATES=${HERDR_NOTIFY_STATES:-blocked,error,done}
 HC_CMD=${HC_BIN:-hc}
+DELAY_SECONDS=${HERDR_NOTIFY_DELAY_SECONDS:-0}
+POLL_SECONDS=${HERDR_NOTIFY_POLL_SECONDS:-5}
+AWAY_FILE=${HERDR_NOTIFY_AWAY_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/herdr-slack-notify/away}
+SESSION_ID=${XDG_SESSION_ID:-}
 
 usage() {
     cat <<'EOF'
@@ -52,7 +62,13 @@ Environment:
   HERDR_NOTIFY_DRY_RUN=1                   Log only; never post
   HERDR_NOTIFY_STATES=blocked,error,done   Statuses to notify (default)
   HERDR_NOTIFY_DETAIL=1                    Include free-form status.msg/title in the message
+  HERDR_NOTIFY_DELAY_SECONDS=0             Extra delay before notifying (seconds)
+  HERDR_NOTIFY_POLL_SECONDS=5              How often to recheck away state while pending
+  HERDR_NOTIFY_AWAY_FILE=<path>            Away marker file maintained by swayidle
   HC_BIN=hc                                Path to the hc command
+
+Notifications are held while the PC is active and sent when away (idle marker
+from swayidle after 180s without input, or session locked).
 EOF
 }
 
@@ -93,6 +109,32 @@ is_target_state() {
         *) return 1 ;;
     esac
 }
+
+is_away() {
+    if [ -f "$AWAY_FILE" ]; then
+        return 0
+    fi
+    if [ -n "$SESSION_ID" ] && command -v loginctl >/dev/null 2>&1; then
+        locked=$(loginctl show-session "$SESSION_ID" -p LockedHint --value 2>/dev/null || true)
+        if [ "$locked" = "yes" ]; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+case "$DELAY_SECONDS" in
+    ''|*[!0-9]*)
+        log "HERDR_NOTIFY_DELAY_SECONDS must be a non-negative integer"
+        exit 1
+        ;;
+esac
+
+if [ -z "$SESSION_ID" ] && command -v loginctl >/dev/null 2>&1; then
+    SESSION_ID=$(loginctl show-user "$USER" -p Display --value 2>/dev/null | head -n 1 || true)
+fi
+
+mkdir -p "$(dirname "$AWAY_FILE")"
 
 if ! command -v "$HC_CMD" >/dev/null 2>&1; then
     log "hc command not found: $HC_CMD"
@@ -187,6 +229,42 @@ notify_event() {
     notify_slack "$text"
 }
 
+cancel_pending() {
+    rm -f "$STATE_DIR/$1.pending"
+}
+
+schedule_notify() {
+    addr=$1
+    state=$2
+    pending="$STATE_DIR/$addr.pending"
+    token="$state.$(date +%s%N 2>/dev/null || date +%s)"
+    printf '%s\n' "$token" > "$pending"
+    if [ "$DELAY_SECONDS" = "0" ] && is_away; then
+        notify_event "$addr" "$state"
+        rm -f "$pending"
+        return 0
+    fi
+    (
+        if [ "$DELAY_SECONDS" != "0" ]; then
+            sleep "$DELAY_SECONDS"
+        fi
+        while :; do
+            [ -f "$pending" ] || exit 0
+            cur=$(cat "$pending" 2>/dev/null || true)
+            [ "$cur" = "$token" ] || exit 0
+            if is_away; then
+                curstate=$(cat "$STATE_DIR/$addr.state" 2>/dev/null || true)
+                if [ "$curstate" = "$state" ]; then
+                    notify_event "$addr" "$state"
+                fi
+                rm -f "$pending"
+                exit 0
+            fi
+            sleep "$POLL_SECONDS"
+        done
+    ) &
+}
+
 handle_event() {
     ev=$1
     type=$(printf '%s' "$ev" | jq -r '.type // empty' 2>/dev/null) || return 0
@@ -237,12 +315,17 @@ handle_event() {
                     mv "$tmp" "$meta"
             fi
             printf '%s' "$newstate" > "$statef"
-            if [ "$reported" = "true" ] && [ -n "$newstate" ] &&
-                [ "$newstate" != "$oldstate" ] && is_target_state "$newstate"; then
-                notify_event "$addr" "$newstate"
+            if [ "$newstate" != "$oldstate" ]; then
+                if [ "$reported" = "true" ] && [ -n "$newstate" ] &&
+                    is_target_state "$newstate"; then
+                    schedule_notify "$addr" "$newstate"
+                else
+                    cancel_pending "$addr"
+                fi
             fi
             ;;
         removed)
+            cancel_pending "$addr"
             rm -f "$meta" "$statef"
             ;;
     esac
@@ -273,7 +356,7 @@ process_line() {
     esac
 }
 
-log "watching herdr events (states: $TARGET_STATES, dry-run: $DRY_RUN)"
+log "watching herdr events (states: $TARGET_STATES, delay: ${DELAY_SECONDS}s, dry-run: $DRY_RUN)"
 while :; do
     if "$HC_CMD" events --json 2>/dev/null | while IFS= read -r line || [ -n "$line" ]; do
         [ -n "$line" ] && process_line "$line"

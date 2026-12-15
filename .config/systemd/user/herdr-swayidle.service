@@ -1,0 +1,20 @@
+[Unit]
+Description=Track idle/away state for herdr-slack-notify
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/mkdir -p %h/.local/state/herdr-slack-notify
+ExecStart=/usr/bin/swayidle -w \
+  timeout 180 'touch %h/.local/state/herdr-slack-notify/away' \
+  resume 'rm -f %h/.local/state/herdr-slack-notify/away' \
+  lock 'touch %h/.local/state/herdr-slack-notify/away' \
+  unlock 'rm -f %h/.local/state/herdr-slack-notify/away' \
+  before-sleep 'touch %h/.local/state/herdr-slack-notify/away' \
+  after-resume 'rm -f %h/.local/state/herdr-slack-notify/away'
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

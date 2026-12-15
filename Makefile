@@ -97,13 +97,14 @@ omarchy_hex: ## Install Hex voice dictation and select it as the dictation backe
 	sh ./bin/omarchy/hex.sh
 
 .PHONY: herdr_slack_notify
-herdr_slack_notify: ## Install and start Herdr -> Slack notifier (systemd user service)
+herdr_slack_notify: ## Install and start Herdr -> Slack notifier (systemd user services)
 	systemctl --user daemon-reload
-	systemctl --user enable --now herdr-slack-notify.service
+	systemctl --user enable herdr-swayidle.service herdr-slack-notify.service
+	systemctl --user restart herdr-swayidle.service herdr-slack-notify.service
 
 .PHONY: herdr_slack_notify_uninstall
-herdr_slack_notify_uninstall: ## Disable Herdr -> Slack notifier (systemd user service)
-	systemctl --user disable --now herdr-slack-notify.service || true
+herdr_slack_notify_uninstall: ## Disable Herdr -> Slack notifier (systemd user services)
+	systemctl --user disable --now herdr-slack-notify.service herdr-swayidle.service || true
 	systemctl --user daemon-reload
 
 .PHONY: hex_sync
