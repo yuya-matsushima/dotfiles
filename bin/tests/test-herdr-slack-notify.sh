@@ -156,7 +156,8 @@ sleep 5
 EOF
 chmod +x "$FAKE_HC_SEEN"
 OUT5="$TMP/out5.log"
-HERDR_NOTIFY_DELAY_SECONDS=1 HC_BIN="$FAKE_HC_SEEN" SLACK_WEBHOOK_URL="" \
+HERDR_NOTIFY_DELAY_SECONDS=1 HERDR_NOTIFY_SEEN_GRACE_SECONDS=0 \
+    HC_BIN="$FAKE_HC_SEEN" SLACK_WEBHOOK_URL="" \
     sh "$SCRIPT" --dry-run >/dev/null 2>"$OUT5" &
 PID=$!
 wait_for "$OUT5" "cancelled pending notification (seen in herdr-app): t1" || true
@@ -169,6 +170,40 @@ if ! grep -Fq "cancelled pending notification (seen in herdr-app): t1" "$OUT5"; 
 fi
 if grep -Fq "dry-run: Herdr:" "$OUT5" 2>/dev/null; then
     echo "FAIL: seen notification should not be sent" >&2
+    fail=1
+fi
+
+# 5b) blocked 直後の herdr.seen 更新は、herdr-app が表示中なだけの自動既読として
+#     無視し、通知をキャンセルしない。
+FAKE_HC_EARLY_SEEN="$TMP/hc-early-seen"
+cat > "$FAKE_HC_EARLY_SEEN" <<'EOF'
+#!/bin/sh
+cat <<'JSON'
+{"channel":null,"seq":1,"terminals":[{"address":"t1","name":"existing","cwd":"/tmp/project","labels":{"where":"project / 1","herdr.seen":"1"},"status":{"app":"opencode","state":"working"},"reported":true,"status_ms":1}]}
+{"jsonrpc":"2.0","method":"event","params":{"type":"status","terminal":"t1","data":{"records":{},"reported":true,"status":{"app":"probe","state":"working"},"status_ms":2}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"status","terminal":"t1","data":{"records":{},"reported":true,"status":{"app":"probe","state":"blocked","kind":"permission"},"status_ms":3}}}
+JSON
+sleep 0.1
+cat <<'JSON'
+{"jsonrpc":"2.0","method":"event","params":{"type":"labels","terminal":"t1","data":{"labels":{"herdr.seen":"2"}}}}
+JSON
+sleep 5
+EOF
+chmod +x "$FAKE_HC_EARLY_SEEN"
+OUT5B="$TMP/out5b.log"
+HERDR_NOTIFY_DELAY_SECONDS=1 HERDR_NOTIFY_SEEN_GRACE_SECONDS=5 \
+    HC_BIN="$FAKE_HC_EARLY_SEEN" SLACK_WEBHOOK_URL="" \
+    sh "$SCRIPT" --dry-run >/dev/null 2>"$OUT5B" &
+PID=$!
+wait_for "$OUT5B" "dry-run: Herdr: project / 1 / existing (probe) — 承認待ち" || true
+kill "$PID" 2>/dev/null || true
+wait "$PID" 2>/dev/null || true
+if ! grep -Fq "ignored early herdr.seen update" "$OUT5B"; then
+    echo "FAIL: expected early herdr.seen update to be ignored" >&2
+    fail=1
+fi
+if ! grep -Fq "dry-run: Herdr: project / 1 / existing (probe) — 承認待ち" "$OUT5B"; then
+    echo "FAIL: early herdr.seen update should not cancel notification" >&2
     fail=1
 fi
 
