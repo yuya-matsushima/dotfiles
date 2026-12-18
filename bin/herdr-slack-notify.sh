@@ -10,7 +10,7 @@
 #   - `hc events --json` を常駐で購読 (初期スナップショットは通知しない)
 #   - 状態が blocked (人間の対応待ち) に変化したときだけ保留を開始
 #   - 同じ状態の連続はデデュープ
-#   - HERDR_NOTIFY_DELAY_SECONDS (既定 180 秒) 待ち、その間まだ blocked なら
+#   - HERDR_NOTIFY_DELAY_SECONDS (既定 5 秒) のデバウンス後にまだ blocked なら
 #     一度だけ通知する。自動承認など一瞬の blocked は通知しない
 #   - 待機中に状態が変わったら保留をキャンセル
 #   - 待機中に herdr-app で確認されると (herdr.seen ラベルの更新) 保留をキャンセル
@@ -31,7 +31,8 @@
 #   HERDR_NOTIFY_DRY_RUN=1                送信せずログだけ出す
 #   HERDR_NOTIFY_STATES=blocked           通知対象の状態
 #   HERDR_NOTIFY_DETAIL=1                 status.msg / title の自由文も通知に含める
-#   HERDR_NOTIFY_DELAY_SECONDS=180        状態変化から通知するまでの待ち時間 (秒)
+#   HERDR_NOTIFY_DELAY_SECONDS=5          状態変化から通知するまでのデバウンス (秒)
+#   HERDR_NOTIFY_SEEN_GRACE_SECONDS=5     blocked 直後の herdr.seen 更新を自動既読として無視する猶予 (秒)
 #   HC_BIN=hc                             hc コマンドのパス
 # ============================================================================
 
@@ -40,7 +41,8 @@ set -eu
 DRY_RUN=${HERDR_NOTIFY_DRY_RUN:-0}
 TARGET_STATES=${HERDR_NOTIFY_STATES:-blocked}
 HC_CMD=${HC_BIN:-hc}
-DELAY_SECONDS=${HERDR_NOTIFY_DELAY_SECONDS:-180}
+DELAY_SECONDS=${HERDR_NOTIFY_DELAY_SECONDS:-5}
+SEEN_GRACE_SECONDS=${HERDR_NOTIFY_SEEN_GRACE_SECONDS:-5}
 
 usage() {
     cat <<'EOF'
@@ -60,12 +62,14 @@ Environment:
   HERDR_NOTIFY_DRY_RUN=1                   Log only; never post
   HERDR_NOTIFY_STATES=blocked              Statuses to notify (default)
   HERDR_NOTIFY_DETAIL=1                    Include free-form status.msg/title in the message
-  HERDR_NOTIFY_DELAY_SECONDS=180           Wait before notifying (seconds)
+  HERDR_NOTIFY_DELAY_SECONDS=5             Debounce before notifying (seconds)
+  HERDR_NOTIFY_SEEN_GRACE_SECONDS=5        Ignore herdr.seen updates this soon after blocked (seconds)
   HC_BIN=hc                                Path to the hc command
 
 By default only `blocked` (a person is needed) is notified. A blocked change is
-held for HERDR_NOTIFY_DELAY_SECONDS, then notified once if it is still blocked.
-A held notification is cancelled if the state changes or the terminal is
+debounced for HERDR_NOTIFY_DELAY_SECONDS to ignore transient permission
+flickers, then notified once if it is still blocked. A held notification is
+cancelled if the state changes or (after the grace period) the terminal is
 checked in herdr-app (`herdr.seen` label updates). Once sent, the same blocked
 state is not notified again until the next blocked change. If the terminal's
 git repository/branch (or current PR) identifies an issue/PR, the message uses
@@ -114,6 +118,13 @@ is_target_state() {
 case "$DELAY_SECONDS" in
     ''|*[!0-9]*)
         log "HERDR_NOTIFY_DELAY_SECONDS must be a non-negative integer"
+        exit 1
+        ;;
+esac
+
+case "$SEEN_GRACE_SECONDS" in
+    ''|*[!0-9]*)
+        log "HERDR_NOTIFY_SEEN_GRACE_SECONDS must be a non-negative integer"
         exit 1
         ;;
 esac
@@ -315,7 +326,7 @@ notify_event() {
 }
 
 cancel_pending() {
-    rm -f "$STATE_DIR/$1.pending"
+    rm -f "$STATE_DIR/$1.pending" "$STATE_DIR/$1.pending_at"
 }
 
 schedule_notify() {
@@ -324,6 +335,7 @@ schedule_notify() {
     pending="$STATE_DIR/$addr.pending"
     token="$state.$(date +%s%N 2>/dev/null || date +%s)"
     printf '%s\n' "$token" > "$pending"
+    date +%s > "$STATE_DIR/$addr.pending_at"
     (
         remaining=$DELAY_SECONDS
         while [ "$remaining" -gt 0 ]; do
@@ -338,7 +350,7 @@ schedule_notify() {
         if [ "$curstate" = "$state" ]; then
             notify_event "$addr" "$state"
         fi
-        rm -f "$pending"
+        rm -f "$pending" "$STATE_DIR/$addr.pending_at"
     ) &
 }
 
@@ -368,8 +380,15 @@ handle_event() {
                 mv "$tmp" "$meta"
             if [ -n "$new_seen" ] && [ "$new_seen" != "$old_seen" ] &&
                 [ -f "$STATE_DIR/$addr.pending" ]; then
-                log "cancelled pending notification (seen in herdr-app): $addr"
-                cancel_pending "$addr"
+                pending_at=$(cat "$STATE_DIR/$addr.pending_at" 2>/dev/null || printf '0')
+                now=$(date +%s)
+                age=$((now - pending_at))
+                if [ "$age" -lt "$SEEN_GRACE_SECONDS" ]; then
+                    log "ignored early herdr.seen update (passive viewer?): $addr (${age}s)"
+                else
+                    log "cancelled pending notification (seen in herdr-app): $addr"
+                    cancel_pending "$addr"
+                fi
             fi
             ;;
         foreground)
