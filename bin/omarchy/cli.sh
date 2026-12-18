@@ -80,7 +80,6 @@ install_official \
     stern \
     wget \
     bind \
-    swayidle \
     7zip
 
 # 公式リポジトリに無いツールは AUR から導入する。

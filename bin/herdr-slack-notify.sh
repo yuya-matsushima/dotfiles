@@ -8,11 +8,14 @@
 #
 # 仕組み:
 #   - `hc events --json` を常駐で購読 (初期スナップショットは通知しない)
-#   - 状態が blocked / error / done に変化したときだけ通知
-#   - 同じ状態の連続や初期状態はデデュープ
-#   - PC 操作中 (離席判定ファイルが無く、セッションもロックされていない) は保留し、
-#     idle 判定 (swayidle が 180 秒無操作で作成する away ファイル) またはロックで送信
-#   - 送信待ちの間に状態が変わったら保留をキャンセル
+#   - 状態が blocked (人間の対応待ち) に変化したときだけ保留を開始
+#   - 同じ状態の連続はデデュープ
+#   - HERDR_NOTIFY_DELAY_SECONDS (既定 180 秒) 待ち、その間まだ blocked なら
+#     一度だけ通知する。自動承認など一瞬の blocked は通知しない
+#   - 待機中に状態が変わったら保留をキャンセル
+#   - 待機中に herdr-app で確認されると (herdr.seen ラベルの更新) 保留をキャンセル
+#   - 一度送信したら、次に blocked へ変化するまで再通知しない
+#   - 通知には対応中の issue/PR (`owner/repo#123`) があればそれを表示する
 #   - Webhook URL は環境変数 SLACK_WEBHOOK_URL から読む (ログに出さない)
 #
 # Webhook URL は公開リポジトリに置かず、リポジトリ外の
@@ -24,25 +27,20 @@
 #   sh bin/herdr-slack-notify.sh [--dry-run] [--help]
 #
 # 環境変数:
-#   SLACK_WEBHOOK_URL                  Slack Incoming Webhook URL
-#   HERDR_NOTIFY_DRY_RUN=1             送信せずログだけ出す
-#   HERDR_NOTIFY_STATES=blocked,error,done  通知対象の状態
-#   HERDR_NOTIFY_DETAIL=1              status.msg / title の自由文も通知に含める
-#   HERDR_NOTIFY_DELAY_SECONDS=0       状態変化から通知までの追加遅延 (秒)
-#   HERDR_NOTIFY_POLL_SECONDS=5        保留中の離席判定を確認する間隔 (秒)
-#   HERDR_NOTIFY_AWAY_FILE             swayidle が置く away マーカーのパス
-#   HC_BIN=hc                          hc コマンドのパス
+#   SLACK_WEBHOOK_URL                     Slack Incoming Webhook URL
+#   HERDR_NOTIFY_DRY_RUN=1                送信せずログだけ出す
+#   HERDR_NOTIFY_STATES=blocked           通知対象の状態
+#   HERDR_NOTIFY_DETAIL=1                 status.msg / title の自由文も通知に含める
+#   HERDR_NOTIFY_DELAY_SECONDS=180        状態変化から通知するまでの待ち時間 (秒)
+#   HC_BIN=hc                             hc コマンドのパス
 # ============================================================================
 
 set -eu
 
 DRY_RUN=${HERDR_NOTIFY_DRY_RUN:-0}
-TARGET_STATES=${HERDR_NOTIFY_STATES:-blocked,error,done}
+TARGET_STATES=${HERDR_NOTIFY_STATES:-blocked}
 HC_CMD=${HC_BIN:-hc}
-DELAY_SECONDS=${HERDR_NOTIFY_DELAY_SECONDS:-0}
-POLL_SECONDS=${HERDR_NOTIFY_POLL_SECONDS:-5}
-AWAY_FILE=${HERDR_NOTIFY_AWAY_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/herdr-slack-notify/away}
-SESSION_ID=${XDG_SESSION_ID:-}
+DELAY_SECONDS=${HERDR_NOTIFY_DELAY_SECONDS:-180}
 
 usage() {
     cat <<'EOF'
@@ -60,15 +58,18 @@ Secrets:
 Environment:
   SLACK_WEBHOOK_URL                        Slack Incoming Webhook URL
   HERDR_NOTIFY_DRY_RUN=1                   Log only; never post
-  HERDR_NOTIFY_STATES=blocked,error,done   Statuses to notify (default)
+  HERDR_NOTIFY_STATES=blocked              Statuses to notify (default)
   HERDR_NOTIFY_DETAIL=1                    Include free-form status.msg/title in the message
-  HERDR_NOTIFY_DELAY_SECONDS=0             Extra delay before notifying (seconds)
-  HERDR_NOTIFY_POLL_SECONDS=5              How often to recheck away state while pending
-  HERDR_NOTIFY_AWAY_FILE=<path>            Away marker file maintained by swayidle
+  HERDR_NOTIFY_DELAY_SECONDS=180           Wait before notifying (seconds)
   HC_BIN=hc                                Path to the hc command
 
-Notifications are held while the PC is active and sent when away (idle marker
-from swayidle after 180s without input, or session locked).
+By default only `blocked` (a person is needed) is notified. A blocked change is
+held for HERDR_NOTIFY_DELAY_SECONDS, then notified once if it is still blocked.
+A held notification is cancelled if the state changes or the terminal is
+checked in herdr-app (`herdr.seen` label updates). Once sent, the same blocked
+state is not notified again until the next blocked change. If the terminal's
+git repository/branch (or current PR) identifies an issue/PR, the message uses
+`owner/repo#123`.
 EOF
 }
 
@@ -110,31 +111,12 @@ is_target_state() {
     esac
 }
 
-is_away() {
-    if [ -f "$AWAY_FILE" ]; then
-        return 0
-    fi
-    if [ -n "$SESSION_ID" ] && command -v loginctl >/dev/null 2>&1; then
-        locked=$(loginctl show-session "$SESSION_ID" -p LockedHint --value 2>/dev/null || true)
-        if [ "$locked" = "yes" ]; then
-            return 0
-        fi
-    fi
-    return 1
-}
-
 case "$DELAY_SECONDS" in
     ''|*[!0-9]*)
         log "HERDR_NOTIFY_DELAY_SECONDS must be a non-negative integer"
         exit 1
         ;;
 esac
-
-if [ -z "$SESSION_ID" ] && command -v loginctl >/dev/null 2>&1; then
-    SESSION_ID=$(loginctl show-user "$USER" -p Display --value 2>/dev/null | head -n 1 || true)
-fi
-
-mkdir -p "$(dirname "$AWAY_FILE")"
 
 if ! command -v "$HC_CMD" >/dev/null 2>&1; then
     log "hc command not found: $HC_CMD"
@@ -184,6 +166,102 @@ notify_slack() {
     rm -f "$payload_file"
 }
 
+github_slug() {
+    remote=$1
+    remote=${remote%.git}
+    case "$remote" in
+        git@github.com:*)          remote=${remote#git@github.com:} ;;
+        ssh://git@github.com/*)    remote=${remote#ssh://git@github.com/} ;;
+        https://github.com/*)      remote=${remote#https://github.com/} ;;
+        http://github.com/*)       remote=${remote#http://github.com/} ;;
+        git://github.com/*)        remote=${remote#git://github.com/} ;;
+        *) return 1 ;;
+    esac
+    case "$remote" in
+        */*/*|/*|*/|"") return 1 ;;
+        */*) printf '%s' "$remote" ;;
+        *) return 1 ;;
+    esac
+}
+
+number_from_branch() {
+    branch=$1
+    num=$(printf '%s\n' "$branch" |
+        grep -Eo '(^|[/_-])(issue|issues|pr|pull)[/_-]?[0-9]+' 2>/dev/null |
+        head -n 1 | grep -Eo '[0-9]+' | head -n 1)
+    if [ -n "$num" ]; then
+        printf '%s' "$num"
+        return 0
+    fi
+    printf '%s\n' "$branch" | sed -n \
+        's%^\(feat\|feature\|fix\|bugfix\|hotfix\|chore\|docs\|refactor\)/\(#\)\?\([0-9][0-9]*\)\([-_/].*\)\?$%\3%p' |
+        head -n 1
+}
+
+number_from_text() {
+    value=$1
+    printf '%s\n' "$value" | grep -Eo '(^|[/_.-])(issue|issues|pr|pull)[/_-]?[0-9]+([^0-9]|$)' 2>/dev/null |
+        head -n 1 | grep -Eo '[0-9]+' | head -n 1
+}
+
+issue_ref_from_text() {
+    value=$1
+    # GitHub URL (issues/123 or pull/123)
+    ref=$(printf '%s\n' "$value" | sed -n \
+        's%^.*github\.com/\([A-Za-z0-9_.-]*/[A-Za-z0-9_.-]*\)/\(issues\|pull\)/\([0-9][0-9]*\).*$%\1#\3%p' |
+        head -n 1)
+    if [ -n "$ref" ]; then
+        printf '%s' "$ref"
+        return 0
+    fi
+    # owner/repo#123
+    printf '%s\n' "$value" | grep -Eo '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' 2>/dev/null |
+        head -n 1
+}
+
+find_issue_ref() {
+    cwd=$1
+    hint=$2
+    [ -n "$cwd" ] || return 0
+
+    from_hint=$(issue_ref_from_text "$hint")
+    if [ -n "$from_hint" ]; then
+        printf '%s' "$from_hint"
+        return 0
+    fi
+
+    remote=$(git -C "$cwd" remote get-url origin 2>/dev/null || true)
+    repo=$(github_slug "$remote" 2>/dev/null || true)
+    [ -n "$repo" ] || return 0
+
+    num=$(printf '%s\n' "$cwd" | grep -Eo '(^|[/_-])(issue|issues|pr|pull)[/_-]?[0-9]+' 2>/dev/null |
+        head -n 1 | grep -Eo '[0-9]+' | head -n 1)
+    if [ -z "$num" ]; then
+        branch=$(git -C "$cwd" symbolic-ref --short -q HEAD 2>/dev/null || true)
+        num=$(number_from_branch "$branch")
+    fi
+    if [ -z "$num" ]; then
+        num=$(number_from_text "$hint")
+    fi
+    if [ -z "$num" ] && command -v gh >/dev/null 2>&1; then
+        pr_json=$(cd "$cwd" 2>/dev/null &&
+            { command -v timeout >/dev/null 2>&1 &&
+                timeout 3 gh pr view --json number,url 2>/dev/null ||
+                gh pr view --json number,url 2>/dev/null; } || true)
+        num=$(printf '%s' "$pr_json" | jq -r '.number // empty' 2>/dev/null || true)
+        if [ -n "$num" ]; then
+            pr_url=$(printf '%s' "$pr_json" | jq -r '.url // empty' 2>/dev/null || true)
+            pr_ref=$(issue_ref_from_text "$pr_url")
+            if [ -n "$pr_ref" ]; then
+                printf '%s' "$pr_ref"
+                return 0
+            fi
+        fi
+    fi
+    [ -n "$num" ] || return 0
+    printf '%s#%s' "$repo" "$num"
+}
+
 notify_event() {
     addr=$1
     state=$2
@@ -193,11 +271,15 @@ notify_event() {
     name=""
     app=""
     detail=""
+    cwd=""
+    hint=""
     if [ -f "$meta" ]; then
         where=$(jq -r '.labels.where // empty' "$meta" 2>/dev/null || true)
         name=$(jq -r 'if (.name // "") != "" then .name else (.title // "") end' "$meta" 2>/dev/null || true)
         cwd=$(jq -r '.cwd // empty' "$meta" 2>/dev/null || true)
         app=$(jq -r '.status.app // empty' "$meta" 2>/dev/null || true)
+        hint=$(jq -r '[(.status.title // empty), (.status.msg // empty), (.title // empty)]
+            | map(select(. != "")) | join("\n")' "$meta" 2>/dev/null || true)
         if [ "${HERDR_NOTIFY_DETAIL:-0}" = "1" ]; then
             detail=$(jq -r '[(.status.kind // empty), (.status.msg // empty), (.status.title // empty)]
                 | map(select(. != "")) | join(": ")' "$meta" 2>/dev/null || true)
@@ -210,7 +292,10 @@ notify_event() {
         name="$addr"
     fi
 
-    if [ -n "$where" ] && [ "$where" != "$name" ]; then
+    issue_ref=$(find_issue_ref "$cwd" "$hint" 2>/dev/null || true)
+    if [ -n "$issue_ref" ]; then
+        title="$issue_ref"
+    elif [ -n "$where" ] && [ "$where" != "$name" ]; then
         title="$where / $name"
     elif [ -n "$where" ]; then
         title="$where"
@@ -239,29 +324,21 @@ schedule_notify() {
     pending="$STATE_DIR/$addr.pending"
     token="$state.$(date +%s%N 2>/dev/null || date +%s)"
     printf '%s\n' "$token" > "$pending"
-    if [ "$DELAY_SECONDS" = "0" ] && is_away; then
-        notify_event "$addr" "$state"
-        rm -f "$pending"
-        return 0
-    fi
     (
-        if [ "$DELAY_SECONDS" != "0" ]; then
-            sleep "$DELAY_SECONDS"
-        fi
-        while :; do
+        remaining=$DELAY_SECONDS
+        while [ "$remaining" -gt 0 ]; do
             [ -f "$pending" ] || exit 0
-            cur=$(cat "$pending" 2>/dev/null || true)
-            [ "$cur" = "$token" ] || exit 0
-            if is_away; then
-                curstate=$(cat "$STATE_DIR/$addr.state" 2>/dev/null || true)
-                if [ "$curstate" = "$state" ]; then
-                    notify_event "$addr" "$state"
-                fi
-                rm -f "$pending"
-                exit 0
-            fi
-            sleep "$POLL_SECONDS"
+            [ "$(cat "$pending" 2>/dev/null || true)" = "$token" ] || exit 0
+            sleep 1
+            remaining=$((remaining - 1))
         done
+        [ -f "$pending" ] || exit 0
+        [ "$(cat "$pending" 2>/dev/null || true)" = "$token" ] || exit 0
+        curstate=$(cat "$STATE_DIR/$addr.state" 2>/dev/null || true)
+        if [ "$curstate" = "$state" ]; then
+            notify_event "$addr" "$state"
+        fi
+        rm -f "$pending"
     ) &
 }
 
@@ -281,12 +358,19 @@ handle_event() {
             ;;
         labels)
             [ -f "$meta" ] || printf '{}' > "$meta"
+            old_seen=$(jq -r '.labels["herdr.seen"] // empty' "$meta" 2>/dev/null || true)
+            new_seen=$(printf '%s' "$ev" | jq -r '.data.labels["herdr.seen"] // empty' 2>/dev/null || true)
             tmp="$STATE_DIR/labels.$$"
             printf '%s' "$ev" |
                 jq -c --slurpfile old "$meta" \
                     '($old[0].labels // {}) + (.data.labels // {}) as $labels
                      | $old[0] | .labels = $labels' > "$tmp" &&
                 mv "$tmp" "$meta"
+            if [ -n "$new_seen" ] && [ "$new_seen" != "$old_seen" ] &&
+                [ -f "$STATE_DIR/$addr.pending" ]; then
+                log "cancelled pending notification (seen in herdr-app): $addr"
+                cancel_pending "$addr"
+            fi
             ;;
         foreground)
             [ -f "$meta" ] || printf '{}' > "$meta"
