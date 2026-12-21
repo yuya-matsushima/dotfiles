@@ -83,11 +83,12 @@ if (( $+commands[go] )); then
     fi
   fi
   export GOBIN="$GOPATH/bin"
-  export PATH="$GOBIN:$PATH"
+  # PATH="..." の代入では typeset -U path が効かず, 入れ子の zsh で重複するため path=(...) で足す
+  path=("$GOBIN" $path)
 fi
 if (( $+commands[pnpm] )); then
   export PNPM_HOME="$HOME/.local/share/pnpm"
-  export PATH="$PNPM_HOME/bin:$PATH"
+  path=("$PNPM_HOME/bin" $path)
 fi
 
 # additional fpath
