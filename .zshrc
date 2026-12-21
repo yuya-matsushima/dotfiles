@@ -192,15 +192,10 @@ if (( $+commands[git] )); then
   alias root='cd $(root_path)'
 fi
 (( $+commands[mo] )) && alias mog='git rev-parse --show-toplevel >/dev/null 2>&1 || { echo "Error: not in git repository" >&2; false; } && mo --target="$(basename "$(root_path)")"'
-if (( $+commands[go] )); then
-  export GOPATH=$(go env GOPATH)
-  export GOBIN=${GOPATH}/bin
-  export PATH="${GOBIN}:${PATH}"
-fi
-if (( $+commands[pnpm] )); then
-  export PNPM_HOME="$HOME/.local/share/pnpm"
-  export PATH="$PNPM_HOME/bin:$PATH"
-fi
+# Go と pnpm の bin は .zshenv で PATH に足している。mise activate が足した PATH より前へ戻し,
+# 対話シェルでは mise のツールより優先させる (typeset -U path なので重複せず先頭へ移る)。
+[[ -n "$GOBIN" ]] && path=("$GOBIN" $path)
+[[ -n "$PNPM_HOME" ]] && path=("$PNPM_HOME/bin" $path)
 (( $+commands[codex] )) && source <(codex completion zsh 2>/dev/null) 2>/dev/null
 (( $+commands[claude] )) && source "$HOME/.zsh/completions/_claude" 2>/dev/null
 (( $+commands[qr] )) && alias qr="qrencode -t UTF8"

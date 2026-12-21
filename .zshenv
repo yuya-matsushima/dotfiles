@@ -55,11 +55,41 @@ local add_path_dirs=(
   $HOME/.codex/bin
   ${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims
 )
-# Add GOPATH/bin only if GOPATH is defined
+# Add GOPATH/bin only if GOPATH is defined (go 本体が無く, 呼び出し元から GOPATH を受け取った場合のため)
 [[ -n "$GOPATH" && -d "$GOPATH/bin" ]] && add_path_dirs+=("$GOPATH/bin")
 for dir in $add_path_dirs; do
   [[ -d "$dir" ]] && export PATH="$dir:$PATH"
 done
+
+# Go と pnpm。対話なしのシェル (rex run などの zsh -l -c) でも使うため, .zshrc ではなくここで設定する。
+# go / pnpm は mise の shims にあるため, 上の PATH の追加の後で判定する。
+# GOPATH は, go env -w で保存した値が GOENV のファイルにあるときだけ go env で取り, 無ければ既定値 ($HOME/go) にする。
+# .zshenv は zsh を起動するたびに読まれ, shims 経由の go env GOPATH は 1 回 20ms ほどかかるため, 毎回は呼ばない。
+if (( $+commands[go] )); then
+  if [[ -z "$GOPATH" ]]; then
+    local goenv_file="$GOENV"
+    if [[ -z "$goenv_file" ]]; then
+      # go の既定の GOENV (os.UserConfigDir()/go/env)
+      if [[ "$OSTYPE" == darwin* ]]; then
+        goenv_file="$HOME/Library/Application Support/go/env"
+      else
+        goenv_file="${XDG_CONFIG_HOME:-$HOME/.config}/go/env"
+      fi
+    fi
+    if [[ -r "$goenv_file" && -n "${(M)${(f)"$(<$goenv_file)"}:#GOPATH=*}" ]]; then
+      export GOPATH="$(go env GOPATH)"
+    else
+      export GOPATH="$HOME/go"
+    fi
+  fi
+  export GOBIN="$GOPATH/bin"
+  # PATH="..." の代入では typeset -U path が効かず, 入れ子の zsh で重複するため path=(...) で足す
+  path=("$GOBIN" $path)
+fi
+if (( $+commands[pnpm] )); then
+  export PNPM_HOME="$HOME/.local/share/pnpm"
+  path=("$PNPM_HOME/bin" $path)
+fi
 
 # additional fpath
 local add_fpath_dirs=(
