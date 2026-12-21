@@ -55,6 +55,8 @@ local add_path_dirs=(
   $HOME/.codex/bin
   ${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims
 )
+# Add GOPATH/bin only if GOPATH is defined (go 本体が無く, 呼び出し元から GOPATH を受け取った場合のため)
+[[ -n "$GOPATH" && -d "$GOPATH/bin" ]] && add_path_dirs+=("$GOPATH/bin")
 for dir in $add_path_dirs; do
   [[ -d "$dir" ]] && export PATH="$dir:$PATH"
 done
