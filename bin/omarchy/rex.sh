@@ -33,10 +33,17 @@ fi
 
 REX_INSTALLER_URL=https://pkgs.superlogical.com/rex/install.sh
 
-# 導入済みならインストーラを実行しない。更新は Omarchy では `omarchy update` が
-# 行うため, make omarchy のたびに sudo やネットワークを要求しない。
+# Rex の pacman リポジトリが有効か。`omarchy refresh pacman` などが
+# /etc/pacman.conf を置き換えると, パッケージは残ったまま登録だけが消える。
+rex_repo_enabled() {
+    pacman-conf --repo-list 2>/dev/null | grep -qx rex
+}
+
+# 導入済みかつリポジトリも有効ならインストーラを実行しない。更新は Omarchy では
+# `omarchy update` が行うため, make omarchy のたびに sudo やネットワークを要求しない。
+# リポジトリが無ければ更新が届かないため, インストーラを再実行して登録し直す。
 install_rex() {
-    if command -v rex >/dev/null 2>&1; then
+    if command -v rex >/dev/null 2>&1 && rex_repo_enabled; then
         version=$(rex version 2>/dev/null | head -n 1) || version=
         echo "rex.sh: rex is already installed: ${version:-unknown}"
         return 0
