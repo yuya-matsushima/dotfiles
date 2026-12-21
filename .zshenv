@@ -61,10 +61,25 @@ done
 
 # Go と pnpm。対話なしのシェル (rex run などの zsh -l -c) でも使うため, .zshrc ではなくここで設定する。
 # go / pnpm は mise の shims にあるため, 上の PATH の追加の後で判定する。
-# GOPATH は go env を呼ばず既定値 ($HOME/go) にする。.zshenv は zsh を起動するたびに読まれ,
-# shims 経由の go env GOPATH は 1 回 20ms ほどかかるため。go env -w GOPATH を使うときはここも合わせる。
+# GOPATH は, go env -w で保存した値が GOENV のファイルにあるときだけ go env で取り, 無ければ既定値 ($HOME/go) にする。
+# .zshenv は zsh を起動するたびに読まれ, shims 経由の go env GOPATH は 1 回 20ms ほどかかるため, 毎回は呼ばない。
 if (( $+commands[go] )); then
-  export GOPATH="${GOPATH:-$HOME/go}"
+  if [[ -z "$GOPATH" ]]; then
+    local goenv_file="$GOENV"
+    if [[ -z "$goenv_file" ]]; then
+      # go の既定の GOENV (os.UserConfigDir()/go/env)
+      if [[ "$OSTYPE" == darwin* ]]; then
+        goenv_file="$HOME/Library/Application Support/go/env"
+      else
+        goenv_file="${XDG_CONFIG_HOME:-$HOME/.config}/go/env"
+      fi
+    fi
+    if [[ -r "$goenv_file" && -n "${(M)${(f)"$(<$goenv_file)"}:#GOPATH=*}" ]]; then
+      export GOPATH="$(go env GOPATH)"
+    else
+      export GOPATH="$HOME/go"
+    fi
+  fi
   export GOBIN="$GOPATH/bin"
   export PATH="$GOBIN:$PATH"
 fi
