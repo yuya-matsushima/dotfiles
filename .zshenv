@@ -55,11 +55,23 @@ local add_path_dirs=(
   $HOME/.codex/bin
   ${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims
 )
-# Add GOPATH/bin only if GOPATH is defined
-[[ -n "$GOPATH" && -d "$GOPATH/bin" ]] && add_path_dirs+=("$GOPATH/bin")
 for dir in $add_path_dirs; do
   [[ -d "$dir" ]] && export PATH="$dir:$PATH"
 done
+
+# Go と pnpm。対話なしのシェル (rex run などの zsh -l -c) でも使うため, .zshrc ではなくここで設定する。
+# go / pnpm は mise の shims にあるため, 上の PATH の追加の後で判定する。
+# GOPATH は go env を呼ばず既定値 ($HOME/go) にする。.zshenv は zsh を起動するたびに読まれ,
+# shims 経由の go env GOPATH は 1 回 20ms ほどかかるため。go env -w GOPATH を使うときはここも合わせる。
+if (( $+commands[go] )); then
+  export GOPATH="${GOPATH:-$HOME/go}"
+  export GOBIN="$GOPATH/bin"
+  export PATH="$GOBIN:$PATH"
+fi
+if (( $+commands[pnpm] )); then
+  export PNPM_HOME="$HOME/.local/share/pnpm"
+  export PATH="$PNPM_HOME/bin:$PATH"
+fi
 
 # additional fpath
 local add_fpath_dirs=(
