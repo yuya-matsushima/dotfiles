@@ -83,6 +83,7 @@ omarchy: ## Setup for Linux (omarchy / Arch) machine
 	$(MAKE) link
 	$(MAKE) omarchy_superwhisper_remove
 	$(MAKE) omarchy_hex
+	$(MAKE) omarchy_rex
 
 .PHONY: omarchy_superwhisper_remove
 omarchy_superwhisper_remove: ## Remove Superwhisper (package, panel, config, models)
@@ -106,6 +107,10 @@ herdr_slack_notify: ## Install and start Herdr -> Slack notifier (systemd user s
 herdr_slack_notify_uninstall: ## Disable Herdr -> Slack notifier (systemd user service)
 	systemctl --user disable --now herdr-slack-notify.service || true
 	systemctl --user daemon-reload
+
+.PHONY: omarchy_rex
+omarchy_rex: ## Install Rex and enable its personal server for remote SSH use
+	sh ./bin/omarchy/rex.sh
 
 .PHONY: hex_sync
 hex_sync: ## Sync Hex vocabulary and replacements from hex/*.json
