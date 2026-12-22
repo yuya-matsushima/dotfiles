@@ -82,13 +82,11 @@ TARGETS=( \
          ".pi/agent/extensions/pi-permission-system/config.json" \
        )
 
-# macOS 専用のターゲット (Linux では link しない)
 DARWIN_ONLY=( \
               ".hammerspoon" \
               ".gvimrc" \
             )
 
-# macOS では使わないが Linux では使うターゲット (macOS では link しない)
 DARWIN_EXCLUDE=( \
                  ".pi/agent/settings.json" \
                  ".pi/agent/keybindings.json" \
@@ -98,7 +96,6 @@ DARWIN_EXCLUDE=( \
                  ".pi/agent/extensions/pi-permission-system/config.json" \
                )
 
-# Linux / Omarchy 専用のターゲット (macOS では link しない)
 LINUX_ONLY=( \
               ".config/hypr/input.lua" \
               ".config/hypr/bindings.lua" \
@@ -116,7 +113,6 @@ LINUX_ONLY=( \
               ".local/bin/omarchy-install-dictation-hex" \
             )
 
-# Linux では使わないターゲット (macOS では link する)
 LINUX_EXCLUDE=( \
                 ".config/ghostty" \
               )
@@ -165,43 +161,38 @@ do
     continue
   fi
 
-  # macOS では使わないターゲット。unlink は残存リンクの掃除のため実行する。
+  # unlink は残存リンクの掃除のため skip しない。
   if [ "$OS" = "Darwin" ] && [ "$MODE" = "link" ] && is_darwin_excluded "$TARGET"; then
     echo "skip (not used on macOS): $TARGET"
     continue
   fi
 
-  # Linux では使わないターゲット。unlink は残存リンクの掃除のため実行する。
+  # unlink は残存リンクの掃除のため skip しない。
   if [ "$OS" != "Darwin" ] && [ "$MODE" = "link" ] && is_linux_excluded "$TARGET"; then
     echo "skip (not used on Linux): $TARGET"
     continue
   fi
 
   SOURCE=$CURRENT_DIR/$TARGET
-  # Linux で OS 別定義があれば差し替える (例: omarchy/.config/hypr/monitors.lua)
   if [ "$OS" != "Darwin" ] && [ -e "$OVERLAY_DIR/$TARGET" ]; then
     SOURCE=$OVERLAY_DIR/$TARGET
   fi
 
-  # リポジトリ側にソースが無い場合は link しない (dangling symlink を作らない)。
-  # unlink は残存リンクの掃除のために実行する。
+  # dangling symlink を作らない。unlink は残存リンクの掃除のため skip しない。
   if [ "$MODE" = "link" ] && [ ! -e "$SOURCE" ]; then
     echo "skip (source not found): $TARGET"
     continue
   fi
 
   DEST=$HOME/$TARGET
-  # _. 始まりのファイルは . 始まりに変換
   if [[ ${TARGET:0:2} == "_." ]]; then
     DEST=$HOME/${TARGET:1}
   fi
 
-  # .gitconfig は XDG 配置 (~/.config/git/config) にリンクする
   if [ "$TARGET" = ".gitconfig" ]; then
     DEST=$HOME/.config/git/config
   fi
 
-  # .tmux.conf は Linux では XDG 配置 (~/.config/tmux/tmux.conf) にリンクする。
   # tmux 3.7 以降は ~/.tmux.conf と ~/.config/tmux/tmux.conf の両方を読み, XDG 側が
   # 後に適用されるため, omarchy 既定を上書きするには XDG 側に置く必要がある。
   if [ "$TARGET" = ".tmux.conf" ] && [ "$OS" != "Darwin" ]; then
@@ -218,8 +209,7 @@ do
         ln -sfn "$SOURCE" "$DEST"
       fi
     elif [ -e "$DEST" ]; then
-      # 実ファイル / 実ディレクトリが既にある場合は内容を失わないよう退避してから link する。
-      # 退避先は $DEST.bak.<timestamp>。
+      # 既存の実ファイル / 実ディレクトリは内容を失わないよう退避する。
       BACKUP="$DEST.bak.$(date +%Y%m%d%H%M%S)"
       echo "backup: $DEST -> $BACKUP"
       mv "$DEST" "$BACKUP"
