@@ -211,11 +211,11 @@ getent passwd "$USER" | cut -d: -f7
 | `omarchy/.config/chromium-flags.conf` | Chromium の起動フラグ (上流 config の全置換) |
 | `.pi/agent/settings.json` | Linux のみ。Pi は Linux 専用のため `omarchy/` との二重管理はせず, `theme: omarchy-system` も共通設定に置く |
 | `.config/nvim` | macOS / Linux 共通 (独自 lazy.nvim 構成) |
-| `.config/opencode` | Linux のみ (macOS では link しない) |
+| `.config/opencode` | macOS / Linux 共通 |
 | `.pi/agent/*` | Linux のみ (macOS では link しない) |
 
 macOS 専用ターゲット (`.hammerspoon`, `.gvimrc`) は Linux では link しません。
-逆に `.config/opencode` と `.pi/agent/*` は macOS では使わないため, `bin/link.sh` が
+逆に `.pi/agent/*` は macOS では使わないため, `bin/link.sh` が
 link を skip します (`make unlink` では残存リンクを掃除します)。
 `.config/ghostty` も macOS 専用です。Linux では Omarchy 既定の foot を使うため,
 `bin/link.sh` が link を skip します。

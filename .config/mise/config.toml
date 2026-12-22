@@ -6,7 +6,7 @@
 idiomatic_version_file_enable_tools = ["node", "ruby", "python", "go"]
 
 [tools]
-# node は LTS、それ以外は最新版を使う。kube 系は未使用のため宣言しない
+# kube 系は未使用のため宣言しない
 node = "lts"
 pnpm = "latest"
 ruby = "latest"
@@ -25,7 +25,7 @@ tflint = "latest"
 # 衝突し "shim fallback recursion detected" になる。
 claude = { version = "latest", os = ["macos"] }
 codex = { version = "latest", os = ["macos"] }
-# global npm パッケージ (旧: asdf node lts への npm i -g)
+"npm:@opencode/cli" = { version = "latest", allow_builds = ["@opencode/cli"], os = ["macos"] }
 # @github/copilot は Homebrew cask copilot-cli に一本化
 "npm:ccusage" = "latest"
 "npm:@mermaid-lint/cli" = "latest"

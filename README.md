@@ -71,8 +71,8 @@ Claude Code と Codex は、認証・端末固有パス・プロジェクト履�
 これらは `bin/link.sh` の対象外です。ホストの `~/.claude/settings.json` と
 `~/.codex/config.toml` は各マシンの実ファイルとして維持します。hooks や
 statusline のように端末固有情報を含まない既存設定は、従来どおり symlink します。
-OpenCode は Linux でのみ使い, 共通設定 (`.config/opencode`) の symlink も
-Linux に限ります (macOS では link せず, Homebrew でも導入しません)。
+OpenCode は macOS と Linux の両方で使い, 共通設定 (`.config/opencode`) を
+どちらでも symlink します。macOS では mise (`npm:@opencode/cli`) で導入します。
 
 Pi も Linux でのみ使います。`~/.pi/agent` 全体は symlink せず、認証 (`auth.json`)、
 セッション (`sessions/`)、導入済みパッケージ (`npm/`) は端末固有のため各マシンの実
