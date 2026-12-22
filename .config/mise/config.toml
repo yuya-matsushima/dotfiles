@@ -25,7 +25,7 @@ tflint = "latest"
 # 衝突し "shim fallback recursion detected" になる。
 claude = { version = "latest", os = ["macos"] }
 codex = { version = "latest", os = ["macos"] }
-# OpenCode (macOS は一時的な試用)。Linux では omarchy/.config/mise/config.toml 側で宣言する。
+# OpenCode (macOS 用)。Linux では omarchy/.config/mise/config.toml 側で宣言する。
 # os を指定しないと dotfiles リポジトリ内で project config として読まれ Linux でも入るため macos に限定する。
 # 本体バイナリの配置は postinstall が担うため allow_builds で lifecycle script を許可する。
 "npm:@opencode/cli" = { version = "latest", allow_builds = ["@opencode/cli"], os = ["macos"] }

@@ -89,8 +89,6 @@ DARWIN_ONLY=( \
             )
 
 # macOS では使わないが Linux では使うターゲット (macOS では link しない)
-# NOTE: .config/opencode は一時的に macOS でも link する (macOS で OpenCode を試用中)。
-#       試用をやめるときはここへ戻す。
 DARWIN_EXCLUDE=( \
                  ".pi/agent/settings.json" \
                  ".pi/agent/keybindings.json" \
