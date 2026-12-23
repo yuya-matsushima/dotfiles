@@ -436,6 +436,26 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("あなた待ち", str(pb.agent_row(found, "/r", board)))
         self.assertFalse(pb.ask_text(found, board))
 
+    def test_markdown_reply(self):
+        source = (
+            "## 結果\n**太字** と `a_b` と [名前](https://example.com/x) と <tag>\n\n- 一\n  - 二\n\n"
+            "3. 三\n4. 四\n\n> 引用\n\n| a | b |\n| - | - |\n| 1 | **2** |\n\n```sh\nls *x*\n```\n\n---"
+        )
+        text = pb.markdown_text(source)
+        self.assertEqual(
+            text.plain.split("\n"),
+            ["結果", "太字 と a_b と 名前 と <tag>", "・一", "  ・二", "3. 三", "4. 四", "│ 引用"]
+            + ["a │ b", "1 │ 2", "  ls *x*", "───"],
+        )
+        bold = [text.plain[s.start : s.end] for s in text.spans if "bold" in str(s.style).split() and "not bold" not in str(s.style)]
+        self.assertIn("結果", bold)
+        self.assertEqual(pb.clip_text(text, 2).plain, "結果\n太字 と a_b と 名前 と <tag>\n…")
+        self.assertEqual(pb.markdown_text("").plain, "")
+        # 指示は人が書いたままの文字で出す
+        shown = pb.turns_text([Turn(1, "**x**", "**y** [/b]")]).plain
+        self.assertIn("**x**", shown)
+        self.assertIn("→ y [/b]", shown)
+
     def test_count_only_when_total_is_known(self):
         steps = [worklog.Step(1, "a", "done"), worklog.Step(2, "b"), worklog.Step(3, "c", "dropped")]
         self.assertEqual(pb.step_count(worklog.Map(steps=steps)), "")

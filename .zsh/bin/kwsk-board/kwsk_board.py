@@ -11,11 +11,13 @@ import os
 import sys
 import time
 from datetime import datetime
+from functools import lru_cache
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import worklog
 from agents import Agent, RexError, Scanner, Sub, Turn, clean, first_line, rex
+from markdown_it import MarkdownIt
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -229,13 +231,97 @@ def turns_text(turns: list[Turn]) -> Text:
         text.append(f"\n\n[{number}] {clock(turn.at)} ", "not bold cyan")
         text.append(clip(turn.text, REPLY_LINES), "not bold")
         if turn.reply:
-            text.append("\n→ " + clip(turn.reply, REPLY_LINES), "not bold dim")
+            text.append("\n→ ", "not bold dim")
+            text.append_text(reply_text(turn.reply))
     return text
 
 
 def clip(text: str, lines: int) -> str:
     rows = [row for row in text.splitlines() if row.strip()]
     return "\n".join(rows[:lines]) + ("\n…" if len(rows) > lines else "")
+
+
+def clip_text(text: Text, lines: int) -> Text:
+    rows = text.split("\n")
+    shown = Text("\n").join(rows[:lines])
+    return shown.append("\n…", "not bold dim") if len(rows) > lines else shown
+
+
+@lru_cache(maxsize=1024)  # 3 秒ごとの更新で, 同じ返答を何度も変換しない
+def reply_text(reply: str) -> Text:
+    return clip_text(markdown_text(reply), REPLY_LINES)
+
+
+# html=False: <block> のような文字列を, タグとして捨てずにそのまま出す
+MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+INLINE_STYLES = {"strong": "bold", "em": "italic", "s": "strike", "link": "underline"}
+
+
+def inline_text(tokens: list, base: str) -> Text:
+    text = Text()
+    styles: list[str] = []
+    for token in tokens:
+        name = token.type.removesuffix("_open").removesuffix("_close")
+        if name in INLINE_STYLES:
+            if token.nesting > 0:
+                styles.append(INLINE_STYLES[name])
+            else:
+                styles.pop()
+        elif token.type in ("softbreak", "hardbreak"):
+            text.append("\n")
+        else:  # text, code_inline, image (代替テキスト)
+            code = ["not dim cyan"] if token.type == "code_inline" else []
+            text.append(token.content, " ".join([base, *styles, *code]))
+    return text
+
+
+def markdown_text(source: str) -> Text:
+    """Markdown を色付きの文字にする。ペインが狭いので, 段落の間の空行は入れない。"""
+    rows: list[Text] = []
+    lists: list[int | None] = []  # 入れ子のリスト。番号付きなら次の番号
+    cells: list[Text] = []
+    lead = ""  # 次の行に付ける行頭の印
+    quotes = 0
+    in_cell = False
+    base = plain = "not bold dim"
+    for token in MARKDOWN.parse(source):
+        kind = token.type
+        if kind == "heading_open":
+            base = "not dim bold"
+        elif kind == "heading_close":
+            base = plain
+        elif kind in ("bullet_list_open", "ordered_list_open"):
+            lists.append(int(token.attrs.get("start", 1)) if kind.startswith("ordered") else None)
+        elif kind in ("bullet_list_close", "ordered_list_close"):
+            lists.pop()
+            lead = "  " if lists else ""
+        elif kind == "list_item_open":
+            number = lists[-1]
+            lead = "・" if number is None else f"{number}. "
+            if number is not None:
+                lists[-1] = number + 1
+        elif kind in ("blockquote_open", "blockquote_close"):
+            quotes += token.nesting
+        elif kind in ("th_open", "td_open", "th_close", "td_close"):
+            in_cell = token.nesting > 0
+        elif kind == "tr_open":
+            cells = []
+        elif kind == "tr_close":
+            rows.append(Text(" │ ", plain).join(cells))
+        elif kind == "hr":
+            rows.append(Text("───", plain))
+        elif kind in ("fence", "code_block"):
+            rows += [Text(f"  {line}", "not bold not dim cyan") for line in token.content.splitlines()]
+        elif kind == "inline":
+            text = inline_text(token.children or [], base)
+            if in_cell:
+                cells.append(text)
+                continue
+            indent = "  " * max(len(lists) - 1, 0) + "│ " * quotes
+            for line in text.split("\n"):
+                rows.append(Text(indent + lead, plain).append_text(line))
+                lead = "  " if lists else ""
+    return Text("\n").join(rows)
 
 
 # ---------------------------------------------------------------------------
