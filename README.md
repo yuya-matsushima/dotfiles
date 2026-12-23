@@ -84,7 +84,7 @@ sub-issue は親の下に, stack PR は最下層の open PR の下に並びま�
 
 ### kwsk-board (コーディングエージェントの進捗ボード)
 
-Rex で `prefix a` (`ctrl+e` → `a`) か `ctrl+shift+a` を押すと, フォーカス中のペインと同じプロジェクトで動いている
+Rex で `prefix a` (`ctrl+e` → `a`) を押すと, フォーカス中のペインと同じプロジェクトで動いている
 Claude Code / Codex / OpenCode が右ペイン (幅 40%) に並びます。もう一度押すか `q` で閉じます。
 ほかの window や Rex のセッション, 同じリポジトリの worktree で動いているものも含みます。
 3 秒ごとに自動で更新します。

@@ -239,7 +239,6 @@ rex.bind("shift+f2", "session.rename")
 rex.bind(p("g"), "lazygit_float")
 rex.bind(p("i"), "repo_hub_toggle")
 rex.bind(p("a"), "kwsk_board_toggle")
-rex.bind("ctrl+shift+a", "kwsk_board_toggle")
 rex.bind(p("shift+/"), "client.key_hints.show") -- ?
 -- vim / tmux に合わせて prefix p は貼り付けにし,
 -- パレットは vim のコマンドラインと同じ : に置く
