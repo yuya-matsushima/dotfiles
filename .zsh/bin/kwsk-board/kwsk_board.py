@@ -48,7 +48,7 @@ STEP_STATES = {
     "todo": ("○", "dim"),
     "dropped": ("－", "dim"),
 }
-# 同時に作るまとめの数
+# 同時に作る進捗の数
 MAP_WORKERS = 2
 
 
@@ -222,7 +222,7 @@ def head_text(agent: Agent, root: str, board: Map | None = None) -> Text:
 
 
 def turns_text(turns: list[Turn]) -> Text:
-    """指示の履歴。番号は, まとめに付けた根拠の [番号] と対応する。"""
+    """指示の履歴。番号は, 進捗に付けた根拠の [番号] と対応する。"""
     text = Text(f"指示の履歴 (新しい順, 全 {len(turns)} 件)", "bold")
     for number in range(len(turns), 0, -1):
         turn = turns[number - 1]
@@ -291,8 +291,8 @@ class KwskBoard(App[None]):
         self.updater = updater
         self.agents: list[Agent] = []
         self.current = ""  # 詳細に出しているペイン
-        self.maps: dict[str, Map | None] = {}  # 会話 ID → まとめ
-        self.mapping: set[str] = set()  # まとめを作っている会話
+        self.maps: dict[str, Map | None] = {}  # 会話 ID → 進捗
+        self.mapping: set[str] = set()  # 進捗を作っている会話
         self.errors: dict[str, tuple[str, str]] = {}  # 会話 ID → (失敗したときの会話の印, 理由)
         self.slots = asyncio.Semaphore(MAP_WORKERS)
         self.drawn: dict[str, object] = {}  # 描いた内容。同じなら描き直さない
@@ -310,7 +310,7 @@ class KwskBoard(App[None]):
             yield Static(id="map-note", markup=False)
             yield Static(id="subs", markup=False)
             yield Static(id="turns", markup=False)
-        yield Static("enter 詳細  g ペインへ  s まとめを更新  r 更新  q 閉じる", id="keys", markup=False)
+        yield Static("enter 詳細  g ペインへ  s 進捗を更新  r 一覧を更新  q 閉じる", id="keys", markup=False)
 
     def on_mount(self) -> None:
         self.query_one("#list", ListView).focus()
@@ -428,11 +428,11 @@ class KwskBoard(App[None]):
 
     def map_note(self, agent: Agent, board: Map | None) -> Text:
         if agent.session_id in self.mapping:
-            return Text("まとめを更新しています…", "yellow")
+            return Text("進捗を更新しています…", "yellow")
         if failed := self.errors.get(agent.session_id):
-            return Text(f"まとめを更新できませんでした: {failed[1]} · s でやり直し", "red")
+            return Text(f"進捗を更新できませんでした: {failed[1]} · s でやり直し", "red")
         if not board:
-            return Text("まとめはまだありません · s で作成", "dim") if agent.talk.turns else Text()
+            return Text("進捗はまだありません · s で作成", "dim") if agent.talk.turns else Text()
         stale = board.mark != worklog.mark_of(agent.talk)
         return Text(
             f"会話からの推定 · {clock(board.at)} 時点{' · その後に動きあり' if stale else ''}"
@@ -440,7 +440,7 @@ class KwskBoard(App[None]):
             "dim",
         )
 
-    # -- まとめ -------------------------------------------------------------
+    # -- 進捗 -------------------------------------------------------------
 
     def map_of(self, agent: Agent) -> Map | None:
         if not agent.session_id:
@@ -450,7 +450,7 @@ class KwskBoard(App[None]):
         return self.maps[agent.session_id]
 
     def refresh_maps(self) -> None:
-        """応答が終わった会話のまとめを更新する。作業の始まりには, 最初のまとめだけ下書きする。"""
+        """応答が終わった会話の進捗を更新する。作業の始まりには, 最初の進捗だけ下書きする。"""
         for agent in self.agents:
             if not agent.session_id or not agent.talk.turns:
                 continue
@@ -522,7 +522,7 @@ class KwskBoard(App[None]):
         if not agent:
             return
         if not agent.session_id or not agent.talk.turns:
-            self.notify("まとめにする会話がまだありません。", severity="warning", markup=False)
+            self.notify("会話がまだありません。", severity="warning", markup=False)
             return
         self.start_map(agent, force=True)
         await self.show_detail()
