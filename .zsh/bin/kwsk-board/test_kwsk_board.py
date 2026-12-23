@@ -413,6 +413,8 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await app.load()
             await pilot.pause()
             self.assertEqual(app.selected_block(), "b")
+            await pilot.press("l")  # 移動のつもりで押しても開かない
+            self.assertEqual(app.current, "")
             await pilot.press("enter")
             await pilot.pause()
             self.assertIn("題b[/b]", shown(app, "#head"))

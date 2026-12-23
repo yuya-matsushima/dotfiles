@@ -410,7 +410,6 @@ class KwskBoard(App[None]):
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("escape,backspace", "close_detail", "List"),
-        Binding("l", "open", "Detail"),
         Binding("j", "move(1)", "Down"),
         Binding("k", "move(-1)", "Up"),
         Binding("s", "remap", "Update map"),
@@ -638,10 +637,6 @@ class KwskBoard(App[None]):
 
     # -- 操作 ---------------------------------------------------------------
 
-    def action_open(self) -> None:
-        if not self.current:
-            self.query_one("#list", ListView).action_select_cursor()
-
     def action_move(self, step: int) -> None:
         if self.current:
             self.query_one("#detail", VerticalScroll).scroll_relative(y=step * 2, animate=False)
@@ -661,9 +656,12 @@ class KwskBoard(App[None]):
 
 
 def report_app() -> None:
-    """Rex のペインに, Python ではなくボード自身の名前を出す (OSC 7501 の app)。"""
+    """Rex のペインのアイコンを Python ではなく稼働状況の波形にする (OSC 7501 の app)。
+
+    Rex が知らない名前だと Python のアイコンに戻るので, 同梱のアイコンがある top を名乗る。
+    """
     if os.environ.get("REX_BLOCK") and sys.stdout.isatty():
-        sys.stdout.write("\x1b]7501;state=idle:app=kwsk-board\x1b\\")
+        sys.stdout.write("\x1b]7501;state=idle:app=top\x1b\\")
         sys.stdout.flush()
 
 
