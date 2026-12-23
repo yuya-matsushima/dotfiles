@@ -18,18 +18,6 @@ local toggleApp = function(appName)
 	end
 end
 
--- Herdr は hs.window からウィンドウを取得できないことがあるため、
--- ウィンドウ移動はせずアプリ単位で開閉する
-local toggleHerdr = function()
-	local app = application.get("Herdr")
-
-	if app ~= nil and app:isFrontmost() then
-		app:hide()
-	else
-		application.launchOrFocus("Herdr")
-	end
-end
-
 -- Determine Terminal App (Ghostty or Alacritty)
 local terminalApp = "Alacritty"
 if hs.application.infoForBundleID("com.mitchellh.ghostty") ~= nil then
@@ -37,9 +25,6 @@ if hs.application.infoForBundleID("com.mitchellh.ghostty") ~= nil then
 end
 
 -- US MacBook Pro
-hs.hotkey.bind({ "ctrl" }, "delete", function()
-	toggleHerdr()
-end)
 hs.hotkey.bind({ "ctrl" }, "=", function()
 	toggleApp(terminalApp)
 end)

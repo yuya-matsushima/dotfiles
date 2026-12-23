@@ -401,7 +401,7 @@ Omarchy 4.5 以降は**モニターごとに 1-10 のワークスペース**を�
 | `SUPER CTRL + C` | キャプチャメニュー |
 | `SUPER CTRL + ALT + C` | スクリーンショット (4.5 以降) |
 | `SUPER CTRL + 1〜9` | バーパネル 1〜9 |
-| `SUPER ALT + K` / `SUPER CTRL + K` | Tmux / Herdr |
+| `SUPER ALT + K` | Tmux |
 | `XF86Calculator` / `SUPER SHIFT + Q` | 電卓 |
 | `SUPER CTRL + T` / `SUPER CTRL + W` | テーマ / 背景 (4.5 以降) |
 | `SUPER SHIFT + T` | Activity (4.5 で `Ctrl+T` から移動) |

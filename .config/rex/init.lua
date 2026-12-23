@@ -1,5 +1,4 @@
--- Rex の設定。キー操作は tmux (.tmux.conf) と herdr-app (.config/herdr-app/keys.json) から移植している。
--- 両者で割り当てが衝突するキーは herdr-app を優先し, tmux 側の機能は空いているキーへ退避する。
+-- Rex の設定。キー操作は tmux (.tmux.conf) から移植している。
 -- 反映: rex config reload / 確認: rex config check, rex keymap
 -- 利用できる action は `rex -C <client> actions` で確認できる。
 --
@@ -36,7 +35,7 @@ end
 -- custom actions
 ---------------------------------------------------------------------------
 
--- tmux の display-popup / herdr-app の lazygit-popup 相当: 現在のディレクトリで lazygit をフロートで開く
+-- tmux の display-popup 相当: 現在のディレクトリで lazygit をフロートで開く
 rex.action({
   name = "lazygit_float",
   title = "Lazygit (Floating)",
@@ -62,7 +61,7 @@ rex.action({
 rex.bind(p("ctrl+z"), "pane.send_key", { key = "ctrl+e" })
 
 ---------------------------------------------------------------------------
--- tabs (tmux の window / herdr-app の tab)
+-- tabs (tmux の window)
 ---------------------------------------------------------------------------
 
 rex.bind(p("c"), "client.tab.new")
@@ -91,7 +90,7 @@ rex.bind(p("j"), "pane.focus", { direction = "down" })
 rex.bind(p("k"), "pane.focus", { direction = "up" })
 rex.bind(p("l"), "pane.focus", { direction = "right" })
 
--- herdr-app: pane.swap (tmux の resize は prefix r の resize モードへ退避)
+-- pane.move (tmux の resize は prefix r の resize モードへ退避)
 rex.bind(p("shift+h"), "pane.move", { direction = "left" })
 rex.bind(p("shift+j"), "pane.move", { direction = "down" })
 rex.bind(p("shift+k"), "pane.move", { direction = "up" })
@@ -117,7 +116,7 @@ end
 rex.bind("resize/=", "pane.balance")
 
 ---------------------------------------------------------------------------
--- sessions (herdr-app の space)
+-- sessions
 ---------------------------------------------------------------------------
 
 rex.bind(p("w"), "session.switch")
@@ -135,8 +134,8 @@ rex.bind("shift+f2", "session.rename")
 
 rex.bind(p("g"), "lazygit_float")
 rex.bind(p("shift+/"), "client.key_hints.show") -- ?
--- herdr-app は prefix p をパレットにしているが, vim / tmux に合わせて p は貼り付けにし,
--- パレットは vim のコマンドラインと同じ : (herdr-app の元の割り当て) に置く
+-- vim / tmux に合わせて prefix p は貼り付けにし,
+-- パレットは vim のコマンドラインと同じ : に置く
 rex.bind(p("shift+;"), "client.palette.toggle") -- :
 rex.bind(p("b"), "client.sidebar.toggle")
 rex.bind(p("[Slash]"), "client.find.open")
@@ -151,7 +150,7 @@ rex.bind(p("p"), "pane.paste")
 
 rex.bind("ctrl+,", "client.settings")
 
--- フォントサイズ (herdr-app の zoom 相当。cmd 側は Rex の既定に任せる)
+-- フォントサイズ (cmd 側は Rex の既定に任せる)
 rex.bind("ctrl+=", "client.font.increase")
 rex.bind("ctrl+shift+=", "client.font.increase")
 rex.bind("ctrl+-", "client.font.decrease")
@@ -165,7 +164,7 @@ rex.bind("ctrl+shift+c", "pane.copy")
 rex.bind("ctrl+shift+v", "pane.paste")
 rex.bind("ctrl+shift+f", "client.find.open")
 
--- readline 向けの単語移動・削除 (herdr-app の send:...)
+-- readline 向けの単語移動・削除
 rex.bind("alt+left", send_bytes("\27b"))
 rex.bind("alt+right", send_bytes("\27f"))
 rex.bind("alt+backspace", send_bytes("\23"))
