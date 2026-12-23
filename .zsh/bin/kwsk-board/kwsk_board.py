@@ -53,6 +53,8 @@ STEP_STATES = {
     "todo": ("○", "dim"),
     "dropped": ("－", "dim"),
 }
+LIST_KEYS = "enter 詳細  r 一覧を更新  q 閉じる"
+DETAIL_KEYS = "esc 一覧  r 進捗を更新  q 閉じる"
 # 同時に作る進捗の数
 MAP_WORKERS = 2
 
@@ -412,7 +414,6 @@ class KwskBoard(App[None]):
         Binding("escape,backspace", "close_detail", "List"),
         Binding("j", "move(1)", "Down"),
         Binding("k", "move(-1)", "Up"),
-        Binding("s", "remap", "Update map"),
         Binding("r", "refresh", "Refresh"),
     ]
 
@@ -442,7 +443,7 @@ class KwskBoard(App[None]):
             yield Static(id="map-note", markup=False)
             yield Static(id="subs", markup=False)
             yield Static(id="turns", markup=False)
-        yield Static("enter 詳細  s 進捗を更新  r 一覧を更新  q 閉じる", id="keys", markup=False)
+        yield Static(LIST_KEYS, id="keys", markup=False)
 
     def on_mount(self) -> None:
         self.query_one("#list", ListView).focus()
@@ -456,7 +457,11 @@ class KwskBoard(App[None]):
             await self.load()
             await asyncio.sleep(INTERVAL)
 
-    def action_refresh(self) -> None:
+    async def action_refresh(self) -> None:
+        """一覧では一覧を, 詳細では進捗を更新する。"""
+        if self.current:
+            await self.remap()
+            return
         self.run_worker(self.load(), group="load", exclusive=True)
 
     async def load(self) -> None:
@@ -538,6 +543,7 @@ class KwskBoard(App[None]):
         self.query_one("#list").display = not shown
         self.query_one("#message").display = not shown and not self.agents
         self.query_one("#back").display = shown
+        self.query_one("#keys", Static).update(DETAIL_KEYS if shown else LIST_KEYS)
         detail = self.query_one("#detail", VerticalScroll)
         detail.display = shown
         (detail if shown else self.query_one("#list", ListView)).focus()
@@ -571,9 +577,9 @@ class KwskBoard(App[None]):
         if agent.session_id in self.mapping:
             return Text("進捗を更新しています…", "yellow")
         if failed := self.errors.get(agent.session_id):
-            return Text(f"進捗を更新できませんでした: {failed[1]} · s でやり直し", "red")
+            return Text(f"進捗を更新できませんでした: {failed[1]} · r でやり直し", "red")
         if not board:
-            return Text("進捗はまだありません · s で作成", "dim") if agent.talk.turns else Text()
+            return Text("進捗はまだありません · r で作成", "dim") if agent.talk.turns else Text()
         stale = board.mark != worklog.mark_of(agent.talk)
         return Text(
             f"会話からの推定 · {clock(board.at)} 時点{' · その後に動きあり' if stale else ''}"
@@ -644,7 +650,7 @@ class KwskBoard(App[None]):
         view = self.query_one("#list", ListView)
         view.action_cursor_down() if step > 0 else view.action_cursor_up()
 
-    async def action_remap(self) -> None:
+    async def remap(self) -> None:
         agent = self.target()
         if not agent:
             return

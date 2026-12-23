@@ -349,11 +349,13 @@ class WrapTest(unittest.TestCase):
 
 class FakeScanner:
     name, root = "proj", "/r"
+    scans = 0
 
     def __init__(self, *found):
         self.found = list(found)
 
     def scan(self):
+        self.scans += 1
         if isinstance(self.found[0] if self.found else None, Exception):
             raise self.found[0]
         return list(self.found)
@@ -413,12 +415,18 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await app.load()
             await pilot.pause()
             self.assertEqual(app.selected_block(), "b")
+            self.assertIn("一覧を更新", shown(app, "#keys"))
+            scans = scanner.scans
+            await pilot.press("r")
+            await pilot.pause(0.1)
+            self.assertGreater(scanner.scans, scans)
             await pilot.press("l")  # 移動のつもりで押しても開かない
             self.assertEqual(app.current, "")
             await pilot.press("enter")
             await pilot.pause()
             self.assertIn("題b[/b]", shown(app, "#head"))
             self.assertIn("指示[x]", shown(app, "#turns"))
+            self.assertIn("進捗を更新", shown(app, "#keys"))
             await pilot.press("h")  # 移動のつもりで押しても閉じない
             self.assertEqual(app.current, "b")
             await pilot.press("escape")
@@ -500,7 +508,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls, ["a", "fail"])  # 同じ内容で失敗を繰り返さない
             self.assertIn("だめ", shown(app, "#map-note"))
             self.assertIn("調べる", shown(app, "#map"))
-            await pilot.press("s")
+            await pilot.press("r")
             await pilot.pause(0.2)
             self.assertEqual(calls, ["a", "fail", "fail"])
 
