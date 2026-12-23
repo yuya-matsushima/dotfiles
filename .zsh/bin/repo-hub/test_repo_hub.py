@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -141,6 +142,33 @@ class SmallTest(unittest.TestCase):
         for remote in ("git@gitlab.com:o/r.git", "https://notgithub.com/o/r", ""):
             self.assertIsNone(hub.parse_github(remote), remote)
 
+    def test_iso_date(self):
+        now = datetime(2026, 12, 23, 18, 2).astimezone()
+        self.assertEqual(hub.iso_date(now.replace(hour=9, minute=5).isoformat(), now), "09:05")
+        self.assertEqual(hub.iso_date((now - timedelta(days=1)).isoformat(), now), "2026-12-22")
+        self.assertEqual(hub.iso_date(None), "")
+        self.assertEqual(hub.iso_date("bad"), "")
+
+    def test_split_refs(self):
+        def urls(text):
+            return [(t, u) for t, u in hub.split_refs(text, REPO) if u]
+
+        self.assertEqual(urls("親は#12。(#3)"), [("#12", url(12)), ("#3", url(3))])
+        self.assertEqual(urls("a/b#4 を見る"), [("a/b#4", url(4, repo="a/b"))])
+        self.assertEqual(urls("abc#1 &#39; #abc #1a ##2 x/#3"), [])
+        self.assertEqual("".join(t for t, _ in hub.split_refs("x #1 y", REPO)), "x #1 y")
+
+    def test_parse_ref(self):
+        self.assertEqual(hub.parse_ref(url(1) + "#issuecomment-2"), (REPO, "issues", 1))
+        self.assertEqual(hub.parse_ref(url(1, "pull")), (REPO, "pr", 1))
+        self.assertIsNone(hub.parse_ref(url(1, "pull") + "/files"))
+        self.assertIsNone(hub.parse_ref("https://example.com/o/r/issues/1"))
+
+    def test_markdown_refs_skip_code_and_links(self):
+        html = hub.markdown_parser(REPO).render("#1 `#2` [#3](https://e.com)\n\n    #4\n")
+        self.assertEqual(html.count("<a "), 2)
+        self.assertIn(f'<a href="{url(1)}">#1</a>', html)
+
     def test_check_badge(self):
         def badge(*checks):
             return hub.check_badge({"statusCheckRollup": list(checks)})
@@ -167,6 +195,7 @@ class Fake:
     def __init__(self, prs=(), issues=(), stacks=None, detail=None, fail=None):
         self.prs, self.issues, self.stacks = list(prs), list(issues), stacks
         self.detail = detail or {}
+        self.by_url = any(key.startswith("https://") for key in self.detail)
         self.fail = fail or {}
         self.calls = []
         self.opened = []
@@ -190,7 +219,10 @@ class Fake:
         if args[:2] == ["gh", "api"]:
             return (0, json.dumps(self.stacks), "") if self.stacks else (1, "", "HTTP 404")
         if args[2] == "view":
-            return (0, json.dumps(self.detail), "")
+            detail = self.detail.get(args[3], {}) if self.by_url else self.detail
+            if isinstance(detail, tuple):
+                return detail
+            return (0, json.dumps(detail), "")
         raise AssertionError(args)
 
 
@@ -217,7 +249,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
     def text(self, app):
         return "\n".join(str(w.content) for w in app.query(Static))
 
-    async def test_click_number_opens_browser_and_row_opens_detail(self):
+    async def test_click_row_opens_detail_and_body_link_opens_browser(self):
         fake = Fake(
             prs=[pr(1, title=EVIL)],
             detail={"body": "[docs](https://example.com/x)", "state": "OPEN", "comments": []},
@@ -231,8 +263,9 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
 
             await pilot.click(row, offset=(1, 0))  # "#1" の上
             await self.settle(app, pilot)
-            self.assertEqual(fake.opened, [url(1, "pull")])
-            self.assertIsNone(app.current)
+            self.assertEqual(fake.opened, [])
+            self.assertIsNotNone(app.current)
+            await pilot.press("escape")
 
             await pilot.click(row, offset=(5, 1))  # タイトル行
             await self.settle(app, pilot)
@@ -245,14 +278,208 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.settle(app, pilot)
             self.assertEqual(fake.opened[-1], "https://example.com/x")
 
-            # 詳細の番号
-            await pilot.click("#detail Linked", offset=(0, 0))
-            await self.settle(app, pilot)
-            self.assertEqual(fake.opened[-1], url(1, "pull"))
+            # 詳細の先頭の番号とタイトルは, cmd なしのクリックでは何もしない
+            current, opened = app.current, len(fake.opened)
+            for x in (0, 5):
+                await pilot.click("#detail Linked", offset=(x, 0))
+                await self.settle(app, pilot)
+            self.assertEqual(len(fake.opened), opened)
+            self.assertIs(app.current, current)
 
             await pilot.press("escape")
             self.assertTrue(app.query_one("#list").display)
             self.assertFalse(app.query_one("#detail").display)
+
+    async def test_compact_headings(self):
+        body = "## A\n\n- a\n\n## B\n\ntext\n\n### C\n\n1. c\n"
+        fake = Fake(prs=[pr(1)], detail={"body": body, "state": "OPEN", "comments": []})
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(40, 30)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("enter")
+            await self.settle(app, pilot)
+            markdown = app.query_one(Markdown)
+            top = markdown.region.y
+            rows = [(w.region.y - top, w.region.height) for w in markdown.children]
+            # 見出しの上下は 1 行。先頭の見出しの上は詰める
+            self.assertEqual(rows, [(0, 1), (2, 1), (4, 1), (6, 1), (8, 1), (10, 1)])
+
+    async def test_heading_styles(self):
+        body = "\n\n".join(f"{'#' * level} h{level}" for level in range(1, 7))
+        fake = Fake(prs=[pr(1)], detail={"body": body, "state": "OPEN", "comments": []})
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(40, 30)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("enter")
+            await self.settle(app, pilot)
+            headings = list(app.query_one(Markdown).children)
+            styles = [(bool(h.styles.text_style.bold), bool(h.styles.text_style.underline)) for h in headings]
+            self.assertEqual(styles, [(True, True)] * 3 + [(False, True)] * 3)
+            self.assertEqual(headings[0].styles.content_align_horizontal, "left")
+            self.assertEqual({h.styles.color.hex for h in headings[:3]}, {"#6CB6FF"})
+
+    async def test_refs_open_inside_and_back_walks_history(self):
+        def view(link, body, **extra):
+            return {"number": hub.parse_ref(link)[2], "title": "T" + link[-2:], "url": link,
+                    "body": body, "state": "OPEN", "comments": [], **extra}
+
+        fake = Fake(
+            issues=[issue(10, kids=[11]), issue(11, parent=10)],
+            detail={
+                url(10): view(url(10), "x\n\n" * 40, subIssues={"nodes": [node(11)]}),
+                url(11): view(url(11), "#12", parent=node(10)),
+                # 番号だけでは issue か PR か分からない
+                url(12): view(url(12, "pull"), ""),
+                url(12, "pull"): view(
+                    url(12, "pull"), "a/b#5", headRefName="feat", closingIssuesReferences=[node(11)]
+                ),
+                url(5, repo="a/b"): (1, "", "not found"),
+            },
+        )
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(40, 30)) as pilot:
+            async def click_body():
+                block = app.query_one(Markdown).query("MarkdownBlock").first()
+                await pilot.click(block, offset=(1, 0))
+                await self.settle(app, pilot)
+
+            def current():
+                return hub.parse_ref(app.current[0]["url"]), app.current[1]
+
+            await self.settle(app, pilot)
+            await pilot.press("tab")
+            await self.settle(app, pilot)
+            await pilot.press("enter")
+            await self.settle(app, pilot)
+            await pilot.press("j")
+            scroll = app.query_one("#detail").scroll_y
+            self.assertGreater(scroll, 0)
+            section = next(w for w in app.query(hub.Linked) if "SUB-ISSUES" in str(w.content))
+            await pilot.click(section, offset=(3, 1))
+            await self.settle(app, pilot)
+            self.assertEqual(current(), ((REPO, "issues", 11), "issues"))
+            self.assertIn("← #10", str(app.query_one("#back").content))
+
+            await click_body()  # #12 は PR
+            self.assertEqual(current(), ((REPO, "pr", 12), "pr"))
+            self.assertIn("feat", self.text(app))
+            self.assertIn("LINKED ISSUES", self.text(app))
+
+            await click_body()  # 取得できない別 repo
+            self.assertIn("not found", self.text(app))
+            self.assertEqual(fake.opened, [])
+
+            await pilot.press("backspace")
+            await self.settle(app, pilot)
+            self.assertEqual(current()[0], (REPO, "pr", 12))
+            await pilot.click("#back", offset=(16, 0))  # "← #11 (backspace)" の上
+            await self.settle(app, pilot)
+            self.assertEqual(current()[0], (REPO, "issues", 11))
+            await pilot.press("backspace")
+            await self.settle(app, pilot)
+            self.assertEqual(current()[0], (REPO, "issues", 10))
+            self.assertEqual(app.query_one("#detail").scroll_y, scroll)
+            await pilot.press("backspace")
+            self.assertIsNone(app.current)
+            self.assertTrue(app.query_one("#list").display)
+
+            # 辿った先からでも一覧へ直接戻り, 履歴は残らない
+            for key in ("escape", "h", None):
+                with self.subTest(key=key):
+                    app.open_ref(url(10))
+                    await self.settle(app, pilot)
+                    app.open_ref(url(11))
+                    await self.settle(app, pilot)
+                    self.assertEqual(len(app.history), 1)
+                    if key:
+                        await pilot.press(key)
+                    else:
+                        await pilot.click("#back", offset=(3, 0))
+                    await pilot.pause()
+                    self.assertIsNone(app.current)
+                    self.assertEqual(app.history, [])
+                    self.assertTrue(app.query_one("#list").display)
+
+    async def test_numbers_are_terminal_links(self):
+        """cmd + クリックで端末が開けるよう, 番号に OSC 8 が付いている。"""
+
+        def links(widget):
+            return {
+                segment.style.link
+                for y in range(widget.size.height)
+                for segment in widget.render_line(y)
+                if segment.style and segment.style.link
+            }
+
+        body = "#7 [x](https://example.com/x) [f](docs/a.md)"
+        fake = Fake(
+            issues=[issue(10, kids=[11])],
+            detail={"body": body, "state": "OPEN", "comments": [], "subIssues": {"nodes": [node(11)]}},
+        )
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(60, 30)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("tab")
+            await self.settle(app, pilot)
+            self.assertEqual(links(self.rows(app)[0].query_one(Static)), {url(10)})
+            await pilot.press("enter")
+            await self.settle(app, pilot)
+            head, _, section = list(app.query("#detail > Static"))[:3]
+            self.assertEqual(links(head), {url(10)})
+            self.assertEqual(links(section), {url(11)})
+            block = app.query_one(Markdown).query("MarkdownBlock").first()
+            self.assertEqual(links(block), {url(7), "https://example.com/x"})
+
+    async def test_browser_falls_back_when_rex_refuses(self):
+        class Refusing(Fake):
+            async def __call__(self, args, cwd=None):
+                if args[0] == "rex":
+                    self.calls.append(args)
+                    return (1, "", "Rex.app is not accepting actions.")
+                return await super().__call__(args, cwd)
+
+        for platform, opened, notices in (("darwin", [url(1, "pull")], 0), ("linux", [], 1)):
+            fake = Refusing(prs=[pr(1)])
+            app = hub.RepoHub("/repo", fake)
+            with (
+                self.subTest(platform=platform),
+                mock.patch.dict(os.environ, {"REX_BLOCK": "b"}),
+            ):
+                async with app.run_test(size=(40, 30)) as pilot:
+                    await self.settle(app, pilot)
+                    with mock.patch.object(hub.sys, "platform", platform):
+                        await pilot.press("o")
+                        await self.settle(app, pilot)
+                    self.assertIn(["rex", "open", url(1, "pull")], fake.calls)
+                    self.assertEqual(fake.opened, opened)
+                    self.assertEqual(len(app._notifications), notices)
+
+    async def test_back_to_list(self):
+        fake = Fake(
+            prs=[pr(3), pr(2)],
+            detail={"body": "line\n\n" * 60, "state": "OPEN", "comments": []},
+        )
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(40, 30)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("j")
+            self.assertFalse(app.query_one("#back").display)
+            for key in ("escape", "h", "backspace", None):
+                with self.subTest(key=key):
+                    await pilot.press("enter")
+                    await self.settle(app, pilot)
+                    self.assertTrue(app.query_one("#back").display)
+                    if key:
+                        await pilot.press(key)
+                    else:  # スクロールしていてもクリックできる
+                        await pilot.press("j", "j", "j")
+                        self.assertGreater(app.query_one("#detail").scroll_y, 0)
+                        await pilot.click("#back", offset=(3, 0))
+                    await pilot.pause()
+                    self.assertIsNone(app.current)
+                    self.assertTrue(app.query_one("#list").display)
+                    self.assertFalse(app.query_one("#back").display)
+                    self.assertEqual(app.query_one("#list", ListView).index, 1)
 
     async def test_keys_tabs_and_narrow_nesting(self):
         fake = Fake(

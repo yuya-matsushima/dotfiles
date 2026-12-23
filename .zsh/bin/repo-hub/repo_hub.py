@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import os
@@ -16,13 +17,18 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
 from rich.style import Style
 from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
+from textual.content import Content, Span
+from textual.style import Style as ContentStyle
 from textual.widgets import ListItem, ListView, Markdown, Static, Tab, Tabs
+from textual.widgets._markdown import MarkdownBlock
 
 PR_LIMIT = 30
 ISSUE_LIMIT = 50
@@ -30,20 +36,26 @@ COMMENT_LIMIT = 30
 
 PR_FIELDS = (
     "number,title,state,author,isDraft,reviewDecision,statusCheckRollup,"
-    "updatedAt,url,closingIssuesReferences"
+    "createdAt,url,closingIssuesReferences"
 )
 # parent / subIssues には gh 2.94 以降が必要。PLAIN は古い gh や
 # sub-issue のない GHES 向けの fallback。
 ISSUE_FIELDS = (
-    "number,title,state,author,labels,comments,updatedAt,url,parent,"
+    "number,title,state,author,labels,comments,createdAt,url,parent,"
     "subIssues,subIssuesSummary,closedByPullRequestsReferences"
 )
-ISSUE_FIELDS_PLAIN = "number,title,state,author,labels,comments,updatedAt,url"
+ISSUE_FIELDS_PLAIN = "number,title,state,author,labels,comments,createdAt,url"
 PR_DETAIL_FIELDS = (
     "number,title,body,additions,deletions,changedFiles,baseRefName,headRefName,"
-    "isDraft,reviewDecision,statusCheckRollup,comments,url,state,createdAt,updatedAt"
+    "isDraft,reviewDecision,statusCheckRollup,comments,url,state,"
+    "closingIssuesReferences"
 )
-ISSUE_DETAIL_FIELDS = "number,title,body,state,labels,comments,url,createdAt,updatedAt"
+ISSUE_DETAIL_FIELDS_PLAIN = "number,title,body,state,labels,comments,url"
+ISSUE_DETAIL_FIELDS = (
+    f"{ISSUE_DETAIL_FIELDS_PLAIN},parent,subIssues,closedByPullRequestsReferences"
+)
+# gh や GHES が新しい field を知らないときのエラー
+UNSUPPORTED = re.compile(r"unknown json field|doesn't exist|does not exist|not supported", re.I)
 
 FAILING = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 
@@ -72,25 +84,14 @@ def parse_github(url: str) -> str | None:
     return f"{m[1]}/{m[2]}" if m else None
 
 
-def time_ago(iso: str | None, now: datetime | None = None) -> str:
-    if not iso:
-        return ""
+def iso_date(iso: str | None, now: datetime | None = None) -> str:
+    """ローカル時刻の ISO 8601 表記。今日なら時刻 (18:02), それ以外は日付 (2026-12-23)。"""
     try:
-        then = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        then = datetime.fromisoformat((iso or "").replace("Z", "+00:00")).astimezone()
     except ValueError:
         return ""
-    s = max(0, ((now or datetime.now(timezone.utc)) - then).total_seconds())
-    if s < 60:
-        return "now"
-    for limit, unit, name in (
-        (3600, 60, "m"),
-        (86400, 3600, "h"),
-        (86400 * 30, 86400, "d"),
-        (86400 * 365, 86400 * 30, "mo"),
-    ):
-        if s < limit:
-            return f"{int(s // unit)}{name}"
-    return f"{int(s // (86400 * 365))}y"
+    today = (now or datetime.now(timezone.utc)).astimezone().date()
+    return then.strftime("%H:%M") if then.date() == today else then.date().isoformat()
 
 
 def review_badge(decision: str | None) -> tuple[str, str] | None:
@@ -224,6 +225,58 @@ def group_prs(prs: list[dict], stacks: dict[int, dict]) -> list[Row]:
     return rows
 
 
+def parse_ref(url: str) -> tuple[str, str, int] | None:
+    """issue / PR の URL を (repo, kind, 番号) にする。それ以外の URL は None。"""
+    m = re.match(
+        r"https://github\.com/([\w.-]+/[\w.-]+)/(issues|pull)/(\d+)/?(?:[?#].*)?$", url, re.A
+    )
+    return (m[1], "pr" if m[2] == "pull" else "issues", int(m[3])) if m else None
+
+
+def split_refs(text: str, repo: str) -> list[tuple[str, str | None]]:
+    """本文を #12 / owner/repo#12 の前後で切り, (文字列, URL か None) に分ける。
+
+    issue か PR かは番号だけでは分からないので, URL は issues で作り, 取得時に直す。
+    """
+    parts: list[tuple[str, str | None]] = []
+    end = 0
+    pattern = r"(?<![\w/&#.-])([\w.-]+/[\w.-]+)?#(\d{1,9})(?!\w)"
+    for m in re.finditer(pattern, text, re.A):
+        parts.append((text[end : m.start()], None))
+        parts.append((m[0], f"https://github.com/{m[1] or repo}/issues/{m[2]}"))
+        end = m.end()
+    parts.append((text[end:], None))
+    return [part for part in parts if part[0]]
+
+
+def markdown_parser(repo: str) -> MarkdownIt:
+    """#12 をリンクにする Markdown パーサー。コードと既存のリンクの中は変えない。"""
+
+    def link_refs(state) -> None:
+        for block in state.tokens:
+            if block.type != "inline":
+                continue
+            children: list[Token] = []
+            in_link = 0
+            for token in block.children or []:
+                in_link += token.nesting if token.type in ("link_open", "link_close") else 0
+                if token.type != "text" or in_link:
+                    children.append(token)
+                    continue
+                for text, url in split_refs(token.content, repo):
+                    child = Token("text", "", 0, content=text)
+                    if url:
+                        opening = Token("link_open", "a", 1, attrs={"href": url})
+                        children += [opening, child, Token("link_close", "a", -1)]
+                    else:
+                        children.append(child)
+            block.children = children
+
+    parser = MarkdownIt("gfm-like")
+    parser.core.ruler.push("github_refs", link_refs)
+    return parser
+
+
 def same_repo(ref: dict, repo: str) -> bool:
     repository = ref.get("repository") or {}
     owner = (repository.get("owner") or {}).get("login")
@@ -249,6 +302,7 @@ class RepoData:
             item["url"]: item for kids in self.sub_issues.values() for item in kids
         }
         self.issue_by_url.update({issue["url"]: issue for issue in self.issues})
+        self.by_url = {**self.issue_by_url, **{pr["url"]: pr for pr in self.prs}}
         self.issue_prs: dict[str, list[dict]] = {}
         for issue in self.issues:
             refs = [
@@ -258,15 +312,6 @@ class RepoData:
             ]
             if refs:
                 self.issue_prs[issue["url"]] = refs
-        self.pr_issues: dict[int, list[dict]] = {}
-        for pr in self.prs:
-            refs = [
-                self.issue_by_url.get(ref["url"], ref)
-                for ref in pr.get("closingIssuesReferences") or []
-                if same_repo(ref, self.repo)
-            ]
-            if refs:
-                self.pr_issues[pr["number"]] = refs
 
 
 # ---------------------------------------------------------------------------
@@ -351,9 +396,7 @@ async def load_repo(run: Runner, cwd: str) -> RepoData:
         issue_list(ISSUE_FIELDS),
         run(["gh", "api", f"repos/{repo}/stacks?per_page=100"], root),
     )
-    if issues[0] != 0 and re.search(
-        r"unknown json field|doesn't exist|does not exist|not supported", issues[2], re.I
-    ):
+    if issues[0] != 0 and UNSUPPORTED.search(issues[2]):
         issues = await issue_list(ISSUE_FIELDS_PLAIN)
     if prs[0] != 0:
         raise gh_error(prs[2], "gh pr list failed")
@@ -389,9 +432,36 @@ def open_command(url: str, env: dict[str, str], platform: str) -> list[str] | No
 # ---------------------------------------------------------------------------
 
 
-def link(text: str, url: str, style: str = "bold cyan underline") -> Text:
-    """クリックでブラウザを開く文字列。"""
-    return Text(text, style=Style.parse(style) + Style(meta={"url": url}))
+def link(text: str, url: str, *, inside: bool = False) -> Text:
+    """issue / PR の番号。cmd + クリックは端末がリンク (OSC 8) としてブラウザで開く。
+
+    端末は cmd をプログラムに伝えないので, ここで決めるのは cmd なしの動作だけ:
+    inside ならこのペインで詳細を開く。それ以外は何もしない (一覧では行の選択になる)。
+    """
+    style = Style(link=url, meta={"ref": url} if inside else None)
+    return Text(text, style=Style.parse("bold cyan underline") + style)
+
+
+_token_to_content = MarkdownBlock._token_to_content
+
+
+def _content_with_links(self: MarkdownBlock, token: Token) -> Content:
+    """本文のリンクにも OSC 8 を付ける。Textual はクリックの action しか付けない。"""
+    content = _token_to_content(self, token)
+    spans = []
+    for span in content.spans:
+        style = span.style
+        action = style.meta.get("@click") if isinstance(style, ContentStyle) else None
+        if isinstance(action, str) and action.startswith("link("):
+            href = ast.literal_eval(action[len("link(") : -1])
+            if open_command(href, {}, ""):
+                style += ContentStyle(link=href)
+        spans.append(Span(span.start, span.end, style))
+    return Content(content.plain, spans=spans)
+
+
+# 差し替え用の公開 API がない。textual のバージョンは固定している。
+MarkdownBlock._token_to_content = _content_with_links
 
 
 def item_ref(item: dict, repo: str) -> str:
@@ -432,8 +502,8 @@ def row_text(row: Row, kind: str, data: RepoData) -> Text:
             badge(f"{summary.get('completed', 0)}/{summary['total']}", "green" if done else "yellow")
         if data.issue_prs.get(item["url"]):
             badge("PR", "cyan")
-    if ago := time_ago(item.get("updatedAt")):
-        badge(ago, "dim")
+    if created := iso_date(item.get("createdAt")):
+        badge(created, "dim")
 
     title = indent + ("  " if row.depth else "") + clean(item.get("title")).replace("\n", " ")
     text = Text.assemble(head, "\n", title)
@@ -445,7 +515,7 @@ def row_text(row: Row, kind: str, data: RepoData) -> Text:
 def ref_line(item: dict, repo: str, note: str = "") -> Text:
     """詳細画面の関連 issue / PR の 1 行。"""
     line = Text("  ")
-    line.append_text(link(item_ref(item, repo), item["url"]))
+    line.append_text(link(item_ref(item, repo), item["url"], inside=True))
     if note:
         line.append(f" {note}", "dim")
     if title := clean(item.get("title")):
@@ -456,13 +526,22 @@ def ref_line(item: dict, repo: str, note: str = "") -> Text:
 
 
 class Linked(Static):
-    """link() の部分をクリックすると URL を開く Static。"""
+    """link(inside=True) の部分をクリックすると詳細を開く Static。"""
 
     def on_click(self, event: events.Click) -> None:
-        if url := event.style.meta.get("url"):
-            # 行の選択 (詳細を開く) に伝えない
+        if url := event.style.meta.get("ref"):
             event.stop()
-            self.app.open_url(url)
+            self.app.open_ref(url)
+
+
+class BackBar(Static):
+    """クリックで一覧に, 辿ってきた番号の部分なら 1 つ前に戻る。スクロールしても見えるよう詳細の外に置く。"""
+
+    def on_click(self, event: events.Click) -> None:
+        if event.style.meta.get("back"):
+            self.app.action_back()
+        else:
+            self.app.action_close_detail()
 
 
 class ItemRow(ListItem):
@@ -479,13 +558,26 @@ class RepoHub(App[None]):
     #message { height: auto; padding: 1; }
     #list { height: 1fr; }
     #list Static { height: 2; text-wrap: nowrap; text-overflow: ellipsis; }
+    #back { height: 1; padding: 0 1; color: $text-muted; display: none; }
+    #back:hover { color: $text; background: $boost; }
     #detail { height: 1fr; padding: 0 1; display: none; }
     #detail > Static { margin-bottom: 1; }
     #detail Markdown { padding: 0; margin-bottom: 1; }
+    /* 見出しは上下 1 行に詰める (標準は上 2 行・下 1 行) */
+    #detail MarkdownHeader { margin: 1 0; }
+    #detail MarkdownHeader:first-child { margin: 0 0 1 0; }
+    /* h1-h3 は明るい青 (標準の青は暗い背景で読みにくい) の太字 + 下線, h4-h6 は下線のみ */
+    #detail MarkdownHeader { text-style: underline; }
+    #detail MarkdownH1, #detail MarkdownH2, #detail MarkdownH3 {
+        color: #6cb6ff;
+        text-style: bold underline;
+    }
+    #detail MarkdownH1 { content-align: left middle; }
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
-        Binding("escape", "back", "Back"),
+        Binding("escape,h", "close_detail", "List"),
+        Binding("backspace", "back", "Back"),
         Binding("tab,shift+tab", "switch_tab", "Tab", priority=True),
         Binding("j", "move(1)", "Down"),
         Binding("k", "move(-1)", "Up"),
@@ -501,6 +593,8 @@ class RepoHub(App[None]):
         self.kind = "pr"
         self.cursor: dict[str, str] = {}  # タブごとの選択中 URL
         self.current: tuple[dict, str] | None = None  # 詳細に出している item
+        # 辿ってきた詳細 (item, kind, スクロール位置)
+        self.history: list[tuple[dict, str, float]] = []
         self.details: dict[str, dict] = {}
         self._list_lock = asyncio.Lock()
         self._detail_lock = asyncio.Lock()
@@ -510,6 +604,7 @@ class RepoHub(App[None]):
         yield Tabs(Tab("PR", id="pr"), Tab("Issues", id="issues"))
         yield Static("読み込み中…", id="message", markup=False)
         yield ListView(id="list")
+        yield BackBar("← 一覧 (esc)", id="back", markup=False)
         yield VerticalScroll(id="detail")
 
     def on_mount(self) -> None:
@@ -546,7 +641,7 @@ class RepoHub(App[None]):
             if self.data:
                 self.load_detail(*self.current)
             else:
-                self.action_back()
+                self.action_close_detail()
 
     async def show_list(self, error: str = "") -> None:
         async with self._list_lock:
@@ -585,7 +680,7 @@ class RepoHub(App[None]):
         if kind == self.kind:
             return
         self.kind = kind
-        self.action_back()
+        self.action_close_detail()
         await self.show_list()
 
     def action_switch_tab(self) -> None:
@@ -593,81 +688,142 @@ class RepoHub(App[None]):
 
     # -- 詳細 ---------------------------------------------------------------
 
-    def open_detail(self, item: dict, kind: str) -> None:
+    def open_detail(self, item: dict, kind: str, scroll: float = 0) -> None:
         self.current = (item, kind)
         self.query_one("#list").display = False
         self.query_one("#message").display = False
+        back = self.query_one("#back", BackBar)
+        label = Text("← 一覧 (esc)")
+        if self.history:
+            to = item_ref(self.history[-1][0], self.data.repo if self.data else "")
+            label.append("  ")
+            label.append(f"← {to} (backspace)", Style(meta={"back": True}))
+        back.update(label)
+        back.display = True
         detail = self.query_one("#detail", VerticalScroll)
         detail.display = True
         detail.focus()
         detail.scroll_home(animate=False)
-        self.load_detail(item, kind)
+        self.load_detail(item, kind, scroll)
+
+    def open_ref(self, url: str) -> None:
+        """詳細の中の issue / PR を, 戻れるように今の詳細を積んで開く。"""
+        ref = parse_ref(url)
+        if not ref:
+            self.open_url(url)
+            return
+        repo, kind, number = ref
+        url = f"https://github.com/{repo}/{'pull' if kind == 'pr' else 'issues'}/{number}"
+        if self.current:
+            if parse_ref(self.current[0]["url"]) in (ref, (repo, "pr", number)):
+                return
+            self.history.append((*self.current, self.query_one("#detail").scroll_y))
+        known = self.data.by_url if self.data else {}
+        self.open_detail(known.get(url) or {"number": number, "url": url}, kind)
 
     def action_back(self) -> None:
+        if self.history:
+            self.open_detail(*self.history.pop())
+        else:
+            self.action_close_detail()
+
+    def action_close_detail(self) -> None:
+        self.history.clear()
         if not self.current:
             return
         self.current = None
         self.workers.cancel_group(self, "detail")
         self.query_one("#detail").display = False
+        self.query_one("#back").display = False
         self.query_one("#message").display = bool(str(self.query_one("#message", Static).content))
         view = self.query_one("#list", ListView)
         view.display = True
         view.focus()
 
-    def load_detail(self, item: dict, kind: str) -> None:
-        self.run_worker(self.show_detail(item, kind), group="detail", exclusive=True)
+    def load_detail(self, item: dict, kind: str, scroll: float = 0) -> None:
+        self.run_worker(self.show_detail(item, kind, scroll), group="detail", exclusive=True)
 
-    async def show_detail(self, item: dict, kind: str) -> None:
+    async def fetch_detail(self, url: str, kind: str) -> dict:
+        root = self.data.root if self.data else self.cwd
+
+        async def view(command: str, fields: str) -> Result:
+            return await self.run_cmd(["gh", command, "view", url, "--json", fields], root)
+
+        if kind == "issues":
+            code, out, err = await view("issue", ISSUE_DETAIL_FIELDS)
+            if code != 0 and UNSUPPORTED.search(err):
+                code, out, err = await view("issue", ISSUE_DETAIL_FIELDS_PLAIN)
+        else:
+            code, out, err = await view("pr", PR_DETAIL_FIELDS)
+        if code != 0:
+            raise gh_error(err, "gh view failed")
+        detail = parse_json(out)
+        # 本文の #12 が PR だったとき, gh issue view は PR の URL を返す
+        actual = parse_ref(detail.get("url") or "")
+        if kind == "issues" and actual and actual[1] == "pr":
+            return await self.fetch_detail(detail["url"], "pr")
+        return detail
+
+    async def show_detail(self, item: dict, kind: str, scroll: float = 0) -> None:
         url = item["url"]
         detail = self.details.get(url)
         if detail is None:
-            await self.fill_detail(item, kind, [Static("読み込み中…", markup=False)])
-            command = "pr" if kind == "pr" else "issue"
-            fields = PR_DETAIL_FIELDS if kind == "pr" else ISSUE_DETAIL_FIELDS
-            root = self.data.root if self.data else self.cwd
-            code, out, err = await self.run_cmd(["gh", command, "view", url, "--json", fields], root)
+            await self.fill_detail(item, [Static("読み込み中…", markup=False)])
             try:
-                if code != 0:
-                    raise gh_error(err, f"gh {command} view failed")
-                detail = self.details[url] = parse_json(out)
+                detail = self.details[url] = await self.fetch_detail(url, kind)
             except LoadError as e:
-                await self.fill_detail(item, kind, [Static(Text(str(e), "red"))])
+                await self.fill_detail(item, [Static(Text(str(e), "red"))])
                 return
+        item = {**item, **detail}
+        if ref := parse_ref(item["url"]):
+            kind = ref[1]
+        self.current = (item, kind)
         try:
-            widgets = self.detail_widgets(item, kind, detail)
+            widgets = self.detail_widgets(item, kind)
         except Exception as e:  # traceback で画面を壊さない
             widgets = [Static(Text(clean(f"表示に失敗しました: {e!r}"), "red"))]
-        await self.fill_detail(item, kind, widgets)
+        await self.fill_detail(item, widgets)
+        if scroll:
+            box = self.query_one("#detail", VerticalScroll)
+            self.call_after_refresh(box.scroll_to, y=scroll, animate=False)
 
-    async def fill_detail(self, item: dict, kind: str, widgets: list) -> None:
+    async def fill_detail(self, item: dict, widgets: list) -> None:
         async with self._detail_lock:
             data = self.data
             box = self.query_one("#detail", VerticalScroll)
-            head = link(item_ref(item, data.repo if data else ""), item["url"])
+            # link() に直接 append するとタイトルまでリンクになる
+            head = Text()
+            head.append_text(link(item_ref(item, data.repo if data else ""), item["url"]))
             head.append(" " + clean(item.get("title")).replace("\n", " "), Style(bold=True))
             await box.remove_children()
             await box.mount_all([Linked(head), *widgets])
 
-    def detail_widgets(self, item: dict, kind: str, detail: dict) -> list:
+    def detail_widgets(self, item: dict, kind: str) -> list:
         data = self.data
         if not data:
             return []
+        ref = parse_ref(item["url"])
+        repo = ref[0] if ref else data.repo
 
-        meta = Text(clean(detail.get("state")).lower())
+        def known(refs: list[dict] | None) -> list[dict]:
+            # 一覧にあるものはタイトルや状態が揃っている
+            return [data.by_url.get(ref["url"], ref) for ref in refs or []]
+
+        meta = Text(clean(item.get("state")).lower())
         if kind == "pr":
-            if detail.get("isDraft"):
+            if item.get("isDraft"):
                 meta.append(" DRAFT", "dim")
-            for found in (review_badge(detail.get("reviewDecision")), check_badge(detail)):
+            for found in (review_badge(item.get("reviewDecision")), check_badge(item)):
                 if found:
                     meta.append(" ")
                     meta.append(*found)
             meta.append(
-                f"\n{clean(detail.get('headRefName'))} → {clean(detail.get('baseRefName'))}"
-                f"\n+{detail.get('additions', 0)} −{detail.get('deletions', 0)}"
-                f" · {detail.get('changedFiles', 0)} files"
+                f"\n{clean(item.get('headRefName'))} → {clean(item.get('baseRefName'))}"
+                f"\n+{item.get('additions', 0)} −{item.get('deletions', 0)}"
+                f" · {item.get('changedFiles', 0)} files"
             )
         else:
-            for label in detail.get("labels") or []:
+            for label in item.get("labels") or []:
                 meta.append(f" [{clean(label.get('name'))}]", "cyan")
         widgets: list = [Static(meta)]
 
@@ -677,12 +833,13 @@ class RepoHub(App[None]):
 
         if kind == "pr":
             refs = []
-            for issue in data.pr_issues.get(item["number"], []):
+            for issue in known(item.get("closingIssuesReferences")):
                 refs.append(ref_line(issue, data.repo))
                 if parent := issue.get("parent"):
                     refs.append(ref_line(parent, data.repo, "(親)"))
             section("LINKED ISSUES", refs)
-            if stack := data.stacks.get(item["number"]):
+            stack = data.stacks.get(item["number"])
+            if stack and repo.lower() == data.repo.lower():
                 lines = []
                 for member in stack["members"]:  # 下の層から
                     number = member["number"]
@@ -710,17 +867,28 @@ class RepoHub(App[None]):
         else:
             if parent := item.get("parent"):
                 section("PARENT", [ref_line(parent, data.repo)])
-            section("PULL REQUESTS", [ref_line(p, data.repo) for p in data.issue_prs.get(item["url"], [])])
+            section(
+                "PULL REQUESTS",
+                [
+                    ref_line(p, data.repo)
+                    for p in known(item.get("closedByPullRequestsReferences"))
+                ],
+            )
+            kids = known((item.get("subIssues") or {}).get("nodes"))
+            kids.sort(key=lambda k: (k.get("state") == "CLOSED", k["number"]))
             section(
                 "SUB-ISSUES",
                 [
                     ref_line(kid, data.repo, "✓" if kid.get("state") == "CLOSED" else "○")
-                    for kid in data.sub_issues.get(item["url"], [])
+                    for kid in kids
                 ],
             )
 
-        widgets.append(Markdown(clean(detail.get("body")).strip() or "*No description.*", open_links=False))
-        comments = detail.get("comments") or []
+        def markdown(text: str) -> Markdown:
+            return Markdown(text, open_links=False, parser_factory=lambda: markdown_parser(repo))
+
+        widgets.append(markdown(clean(item.get("body")).strip() or "*No description.*"))
+        comments = item.get("comments") or []
         if len(comments) > COMMENT_LIMIT:
             widgets.append(
                 Static(Text(f"古いコメント {len(comments) - COMMENT_LIMIT} 件は省略", "dim"))
@@ -728,9 +896,9 @@ class RepoHub(App[None]):
         for comment in comments[-COMMENT_LIMIT:]:
             author = clean((comment.get("author") or {}).get("login")) or "ghost"
             widgets.append(
-                Static(Text(f"── @{author} {time_ago(comment.get('createdAt'))}", "bold dim"))
+                Static(Text(f"── @{author} {iso_date(comment.get('createdAt'))}", "bold dim"))
             )
-            widgets.append(Markdown(clean(comment.get("body")), open_links=False))
+            widgets.append(markdown(clean(comment.get("body"))))
         return widgets
 
     # -- 操作 ---------------------------------------------------------------
@@ -753,7 +921,7 @@ class RepoHub(App[None]):
 
     def on_markdown_link_clicked(self, event: Markdown.LinkClicked) -> None:
         event.stop()
-        self.open_url(event.href)
+        self.open_ref(event.href)
 
     def open_url(self, url: str, *, new_tab: bool = True) -> None:
         """App.open_url を置き換え、すべてのリンクをここに通す。"""
@@ -765,11 +933,24 @@ class RepoHub(App[None]):
 
     async def spawn_browser(self, command: list[str]) -> None:
         code, _, err = await self.run_cmd(command, None)
+        if code != 0 and command[0] == "rex" and sys.platform == "darwin":
+            # Rex の Remote Control がオフだと rex open は断られる。Mac なら直接開ける。
+            code, _, err = await self.run_cmd(["open", command[-1]], None)
         if code != 0:
             self.notify(
-                f"ブラウザを開けませんでした: {clean(err).strip()}", severity="error", markup=False
+                f"ブラウザを開けませんでした。番号の cmd + クリックでも開けます: {clean(err).strip()}",
+                severity="error",
+                markup=False,
             )
 
 
+def report_app() -> None:
+    """Rex のペインのアイコンを Python ではなく GitHub にする (OSC 7501 の app)。"""
+    if os.environ.get("REX_BLOCK") and sys.stdout.isatty():
+        sys.stdout.write("\x1b]7501;state=idle:app=gh\x1b\\")
+        sys.stdout.flush()
+
+
 if __name__ == "__main__":
+    report_app()
     RepoHub().run()
