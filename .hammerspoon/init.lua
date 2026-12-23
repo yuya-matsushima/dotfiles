@@ -18,15 +18,15 @@ local toggleApp = function(appName)
 	end
 end
 
--- Herdr は hs.window からウィンドウを取得できないことがあるため、
+-- Rex は hs.window からウィンドウを取得できないことがあるため、
 -- ウィンドウ移動はせずアプリ単位で開閉する
-local toggleHerdr = function()
-	local app = application.get("Herdr")
+local toggleRex = function()
+	local app = application.get("Rex")
 
 	if app ~= nil and app:isFrontmost() then
 		app:hide()
 	else
-		application.launchOrFocus("Herdr")
+		application.launchOrFocus("Rex")
 	end
 end
 
@@ -38,7 +38,7 @@ end
 
 -- US MacBook Pro
 hs.hotkey.bind({ "ctrl" }, "delete", function()
-	toggleHerdr()
+	toggleRex()
 end)
 hs.hotkey.bind({ "ctrl" }, "=", function()
 	toggleApp(terminalApp)
