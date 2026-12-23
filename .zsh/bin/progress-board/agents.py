@@ -28,7 +28,7 @@ OPENCODE_DB = (
     Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "opencode/opencode.db"
 )
 
-TEXT_LIMIT = 4000
+TEXT_LIMIT = 12_000
 # 完了の記録がない subagent を「実行中」とみなす, 最後の書き込みからの秒数
 SUB_ALIVE = 600
 
@@ -118,8 +118,11 @@ class Log:
         self.feed = feed
         self.offset = 0
 
-    def update(self) -> None:
+    def update(self) -> bool:
+        """読んだら True。ファイルが短くなっていたら (書き直された) 読まずに False。"""
         with open(self.path, "rb") as f:
+            if os.fstat(f.fileno()).st_size < self.offset:
+                return False
             f.seek(self.offset)
             for line in f:
                 if not line.endswith(b"\n"):
@@ -131,6 +134,7 @@ class Log:
                     continue
                 if isinstance(row, dict):
                     self.feed(row)
+        return True
 
 
 class ClaudeTalk:
@@ -142,7 +146,9 @@ class ClaudeTalk:
         self.metas: dict[str, tuple[int, dict]] = {}
 
     def update(self) -> Talk:
-        self.log.update()
+        if not self.log.update():
+            self.__init__(self.log.path)
+            self.log.update()
         self.talk.questions = [q for qs in self.pending.values() for q in qs]
         self.talk.subs = self.subs()
         return self.talk
@@ -254,7 +260,9 @@ class CodexTalk:
         self.log = Log(path, self.feed)
 
     def update(self) -> Talk:
-        self.log.update()
+        if not self.log.update():
+            self.__init__(self.log.path)
+            self.log.update()
         self.touched = os.stat(self.log.path).st_mtime
         return self.talk
 

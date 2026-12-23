@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import agents  # noqa: E402
 import progress_board as pb  # noqa: E402
+import worklog  # noqa: E402
 from agents import Agent, Reader, Sub, Talk, Turn  # noqa: E402
 from textual.widgets import ListView, Static  # noqa: E402
 
@@ -96,6 +97,14 @@ class ClaudeTest(TempCase):
         with open(self.dir / "s.jsonl", "a") as f:
             f.write(line[20:])
         self.assertEqual([t.text for t in reader.update().turns], ["a", "b"])
+
+    def test_rewritten_file_is_read_again(self):
+        path = self.dir / "a.jsonl"
+        dump(path, [human("古い指示"), said("古い返答")])
+        talk = agents.ClaudeTalk(path)
+        talk.update()
+        dump(path, [human("新")])
+        self.assertEqual([t.text for t in talk.update().turns], ["新"])
 
     def test_slash_command_and_pr(self):
         link = {"type": "pr-link", "prNumber": 3, "prUrl": "https://github.com/o/r/pull/3"}
@@ -291,6 +300,27 @@ def agent(key="a", **extra):
     return Agent(key, "w", extra.pop("kind", "Claude"), 1, session_id=f"s{key}", talk=talk, here=True, **extra)
 
 
+def reply_of(**extra):
+    data = {
+        "goal": "目的[/b]",
+        "steps": [
+            {"id": 1, "title": "調べる", "state": "done", "result": "分かった", "ref": 1},
+            {"id": 2, "title": "作る", "state": "current", "ref": 9},
+        ],
+        "questions": [{"text": "残った問い", "ref": 1}],
+        "policies": [],
+        "ask": None,
+    }
+    return "```json\n" + json.dumps(data | extra, ensure_ascii=False) + "\n```"
+
+
+async def make_map(agent):
+    async def model(_name, _text):
+        return reply_of(), (1200, 30)
+
+    return await worklog.update(agent, model)
+
+
 def shown(app, selector):
     return str(app.query_one(selector, Static).content)
 
@@ -298,13 +328,17 @@ def shown(app, selector):
 class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         super().setUp()
-        patch = mock.patch.object(pb, "STATE_DIR", self.dir)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (
+            mock.patch.object(worklog, "STATE_DIR", self.dir),
+            mock.patch.object(worklog, "CHOICES_FILE", self.dir / "models.json"),
+            mock.patch.object(worklog, "call_model", mock.AsyncMock(side_effect=AssertionError("呼ばない"))),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     async def test_list_detail_and_update(self):
         scanner = FakeScanner(agent("a", state="working", message="作業"), agent("b", kind="Codex"))
-        app = pb.ProgressBoard(scanner)
+        app = pb.ProgressBoard(scanner, make_map)
         async with app.run_test(size=(40, 30)) as pilot:
             await pilot.pause(0.2)
             self.assertEqual(app.selected_block(), "a")
@@ -325,7 +359,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
 
     async def test_closed_pane_returns_to_list(self):
         scanner = FakeScanner(agent("a"))
-        app = pb.ProgressBoard(scanner)
+        app = pb.ProgressBoard(scanner, make_map)
         async with app.run_test() as pilot:
             await pilot.pause(0.2)
             await pilot.press("enter")
@@ -336,30 +370,54 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(app.query_one("#message").display)
 
     async def test_rex_error_is_shown(self):
-        app = pb.ProgressBoard(FakeScanner(agents.RexError("no server")))
+        app = pb.ProgressBoard(FakeScanner(agents.RexError("no server")), make_map)
         async with app.run_test() as pilot:
             await pilot.pause(0.2)
             self.assertIn("no server", shown(app, "#message"))
 
-    async def test_summary_is_saved_and_failure_keeps_it(self):
-        async def ok(_):
-            return "## 目的\n- x"
+    async def test_map_is_made_and_failure_keeps_it(self):
+        calls = []
+
+        async def count(agent):
+            calls.append(agent.block_id)
+            return await make_map(agent)
 
         async def fail(_):
+            calls.append("fail")
             raise RuntimeError("だめ")
 
-        app = pb.ProgressBoard(FakeScanner(agent("a")), ok)
+        found = agent("a")
+        app = pb.ProgressBoard(FakeScanner(found), count)
         async with app.run_test() as pilot:
-            await pilot.pause(0.2)
-            await pilot.press("enter", "s")
-            await pilot.pause(0.2)
-            self.assertEqual((self.dir / "summaries/claude-sa.md").read_text(), "## 目的\n- x")
-            self.assertIn("時点の要約", shown(app, "#board-note"))
-            app.summarizer = fail
+            await pilot.pause(0.3)
+            await pilot.press("enter")
+            await pilot.pause()
+            self.assertIn("目的[/b]", shown(app, "#map"))
+            self.assertIn("1.2k", shown(app, "#map-note"))
+            await app.load()
+            await pilot.pause(0.1)
+            self.assertEqual(calls, ["a"])  # 会話が進んでいなければ作り直さない
+            app.updater = fail
+            found.talk.turns[-1].reply = "進んだ"
+            for _ in range(3):
+                await app.load()
+                await pilot.pause(0.1)
+            self.assertEqual(calls, ["a", "fail"])  # 同じ内容で失敗を繰り返さない
+            self.assertIn("だめ", shown(app, "#map-note"))
+            self.assertIn("調べる", shown(app, "#map"))
             await pilot.press("s")
             await pilot.pause(0.2)
-            self.assertIn("だめ", shown(app, "#board-note"))
-            self.assertTrue(app.query_one("#board").display)
+            self.assertEqual(calls, ["a", "fail", "fail"])
+
+    async def test_working_agent_keeps_its_map(self):
+        found = agent("a", state="working")
+        await make_map(found)
+        found.talk.turns[-1].reply = "途中"
+        updater = mock.AsyncMock()
+        app = pb.ProgressBoard(FakeScanner(found), updater)
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            updater.assert_not_awaited()
 
     def test_rows(self):
         waiting = agent("a", talk=Talk(questions=["どちら?"], subs=[Sub("x", "", "running"), Sub("y")]))
@@ -368,12 +426,106 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         self.assertIn("質問: どちら?", text)
         self.assertIn("委譲 実行中 1 / 全 2", text)
 
-    def test_summary_input_drops_old_turns(self):
-        turns = [Turn(1, f"指示{i}", "x" * 3000) for i in range(50)]
-        text = pb.summary_input(agent("a", talk=Talk(turns=turns)))
-        self.assertIn("指示49", text)
+    def test_ask_makes_the_agent_wait_until_the_talk_moves(self):
+        found = agent("a", state="done")
+        ask = worklog.Ask("どちら?", [("青", "変わる")], quoted=True)
+        board = worklog.Map(ask=ask, mark=worklog.mark_of(found.talk))
+        self.assertIn("あなた待ち", str(pb.agent_row(found, "/r", board)))
+        self.assertIn("1. 青", str(pb.ask_text(found, board)))
+        found.talk.turns.append(Turn(2, "青で"))
+        self.assertNotIn("あなた待ち", str(pb.agent_row(found, "/r", board)))
+        self.assertFalse(pb.ask_text(found, board))
+
+    def test_count_only_when_total_is_known(self):
+        steps = [worklog.Step(1, "a", "done"), worklog.Step(2, "b"), worklog.Step(3, "c", "dropped")]
+        self.assertEqual(pb.step_count(worklog.Map(steps=steps)), "")
+        self.assertEqual(pb.step_count(worklog.Map(steps=steps, countable=True)), "1/2")
+
+
+class WorklogTest(TempCase, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        for name, value in (("STATE_DIR", self.dir), ("CHOICES_FILE", self.dir / "models.json")):
+            patch = mock.patch.object(worklog, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    async def test_update_keeps_steps_and_sends_only_the_rest(self):
+        turns = [Turn(1, "指示1", "返答1"), Turn(2, "指示2", "返答2")]
+        found = agent("a", talk=Talk(turns=turns))
+        first = await make_map(found)
+        self.assertEqual([s.ref for s in first.steps], [1, 0])  # 実在しない番号は捨てる
+        turns.append(Turn(3, "指示3", "返答3"))
+        sent = []
+
+        async def model(_name, text):
+            sent.append(text)
+            steps = [
+                {"id": 2, "title": "別の題", "state": "done"},
+                {"id": 3, "title": "出す", "state": "todo", "ref": 3},
+            ]
+            return reply_of(steps=steps), (1, 1)
+
+        board = await worklog.update(found, model)
+        self.assertNotIn("指示1", sent[0])
+        self.assertIn("指示2", sent[0])
+        self.assertEqual(
+            [(s.title, s.state, s.added) for s in board.steps],
+            [("調べる", "done", False), ("作る", "done", False), ("出す", "todo", True)],
+        )
+        self.assertEqual(worklog.load(found), board)
+
+    def test_quote_is_checked(self):
+        talk = Talk(turns=[Turn(1, "x", "案は 2 つです。**どちら** にしますか?")])
+        for quote, expected in (("どちらにしますか?", True), ("消しますか?", False), ("", False)):
+            ask = {"question": "q", "options": [], "quote": quote}
+            self.assertEqual(worklog.parse(reply_of(ask=ask), talk, None).ask.quoted, expected)
+
+    def test_broken_reply(self):
+        for text in ("", "なし", "{}", "[1]", reply_of(steps=[])):
+            with self.assertRaises(ValueError):
+                worklog.parse(text, Talk(), None)
+
+    def test_request_drops_old_turns(self):
+        turns = [Turn(1, f"指示{i}", "x" * 3000) for i in range(60)]
+        text = worklog.request(agent("a", talk=Talk(turns=turns)), None)
+        self.assertIn("指示59", text)
         self.assertNotIn("指示0\n", text)
         self.assertIn("省略", text)
+
+    def test_switch_model(self):
+        with mock.patch.object(worklog.shutil, "which", lambda name: name != "codex"):
+            self.assertEqual(worklog.chosen(), "claude/sonnet")
+            self.assertEqual(worklog.choose_next(), "opencode/opencode-go/gpt-6-luna")
+            self.assertEqual(worklog.chosen(), "opencode/opencode-go/gpt-6-luna")
+            self.assertEqual(worklog.choose_next(), "claude/sonnet")
+            names = ["codex/x", "claude/--bad", "other/x", 3, "claude/opus"]
+            worklog.CHOICES_FILE.write_text(json.dumps(names))
+            self.assertEqual(worklog.choices(), ["claude/opus"])
+            self.assertEqual(worklog.chosen(), "claude/opus")
+
+    async def test_replies_of_each_service(self):
+        codex = [
+            {"type": "item.completed", "item": {"type": "error", "message": "warn"}},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "答"}},
+            {"type": "turn.completed", "usage": {"input_tokens": 5, "output_tokens": 2}},
+        ]
+        opencode = [
+            {"type": "text", "part": {"text": "答"}},
+            {"type": "step_finish", "part": {"tokens": {"input": 1, "output": 1, "reasoning": 1, "cache": {"write": 4}}}},
+        ]
+        claude = [{"result": "答", "usage": {"input_tokens": 5, "output_tokens": 2}}]
+        for name, rows in (("claude/x", claude), ("codex/x", codex), ("opencode/x/y", opencode)):
+            out = "\n".join(json.dumps(r) for r in rows)
+            with mock.patch.object(worklog, "run", mock.AsyncMock(return_value=out)) as run:
+                self.assertEqual(await worklog.call_model(name, "記録"), ("答", (5, 2)))
+        # opencode は, 自分で作った会話だけを消す
+        made, deleted = (call.args[0] for call in run.await_args_list)
+        self.assertEqual(deleted[-1], made[made.index("--session") + 1])
+        failed = json.dumps({"type": "turn.failed", "error": {"message": "上限"}})
+        with mock.patch.object(worklog, "run", mock.AsyncMock(return_value=failed)):
+            with self.assertRaisesRegex(RuntimeError, "上限"):
+                await worklog.call_model("codex/x", "記録")
 
 
 if __name__ == "__main__":
