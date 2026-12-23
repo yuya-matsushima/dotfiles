@@ -486,7 +486,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
     def test_rows(self):
         waiting = agent("a", talk=Talk(questions=["どちら?"], subs=[Sub("x", "", "running"), Sub("y")]))
         text = str(pb.agent_row(waiting, "/r"))
-        self.assertIn("あなた待ち", text)
+        self.assertIn("Blocked", text)
         self.assertIn("質問: どちら?", text)
         self.assertIn("委譲 実行中 1 / 全 2", text)
 
@@ -494,10 +494,10 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         found = agent("a", state="done")
         ask = worklog.Ask("どちら?", [("青", "変わる")], quoted=True)
         board = worklog.Map(ask=ask, mark=worklog.mark_of(found.talk))
-        self.assertIn("あなた待ち", str(pb.agent_row(found, "/r", board)))
+        self.assertIn("Blocked", str(pb.agent_row(found, "/r", board)))
         self.assertIn("1. 青", str(pb.ask_text(found, board)))
         found.talk.turns.append(Turn(2, "青で"))
-        self.assertNotIn("あなた待ち", str(pb.agent_row(found, "/r", board)))
+        self.assertNotIn("Blocked", str(pb.agent_row(found, "/r", board)))
         self.assertFalse(pb.ask_text(found, board))
 
     def test_markdown_reply(self):

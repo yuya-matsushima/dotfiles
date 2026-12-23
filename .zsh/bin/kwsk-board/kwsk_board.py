@@ -33,10 +33,10 @@ SUBS_SHOWN = 12
 REPLY_LINES = 4
 
 STATES = {
-    "blocked": ("◆", "bold red", "あなた待ち"),
-    "working": ("●", "yellow", "作業中"),
-    "done": ("✓", "green", "完了"),
-    "idle": ("○", "dim", "待機"),
+    "blocked": ("◆", "bold red", "Blocked"),
+    "working": ("●", "yellow", "Working"),
+    "done": ("✓", "green", "Done"),
+    "idle": ("○", "dim", "Idle"),
 }
 SUB_STATES = {
     "running": ("●", "yellow", "実行中"),
@@ -125,7 +125,7 @@ def fresh_ask(agent: Agent, board: Map | None) -> worklog.Ask | None:
 
 
 def agent_state(agent: Agent, board: Map | None = None) -> str:
-    """答えるまで進まないものは, Rex への報告によらず「あなた待ち」にする。"""
+    """答えるまで進まないものは, Rex への報告によらず Blocked にする。"""
     waiting = agent.talk.questions or fresh_ask(agent, board)
     return "blocked" if waiting else agent.state
 
