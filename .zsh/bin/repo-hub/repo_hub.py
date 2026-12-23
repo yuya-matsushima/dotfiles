@@ -551,6 +551,15 @@ class ItemRow(ListItem):
         self.kind = kind
 
 
+class ItemList(ListView):
+    """左右でタブを切り替える一覧。詳細では h が「一覧に戻る」なので, ここだけに置く。"""
+
+    BINDINGS = [
+        Binding("h,left", "app.show_tab('pr')", "PR"),
+        Binding("l,right", "app.show_tab('issues')", "Issues"),
+    ]
+
+
 class RepoHub(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS = """
@@ -603,11 +612,13 @@ class RepoHub(App[None]):
         yield Static("Loading…", id="repo", markup=False)
         yield Tabs(Tab("PR", id="pr"), Tab("Issues", id="issues"))
         yield Static("読み込み中…", id="message", markup=False)
-        yield ListView(id="list")
+        yield ItemList(id="list")
         yield BackBar("← 一覧 (esc)", id="back", markup=False)
         yield VerticalScroll(id="detail")
 
     def on_mount(self) -> None:
+        # タブをクリックしてもキー操作は一覧に残す
+        self.query_one(Tabs).can_focus = False
         self.query_one("#list", ListView).focus()
         self.action_refresh()
 
@@ -684,7 +695,10 @@ class RepoHub(App[None]):
         await self.show_list()
 
     def action_switch_tab(self) -> None:
-        self.query_one(Tabs).active = "issues" if self.kind == "pr" else "pr"
+        self.action_show_tab("issues" if self.kind == "pr" else "pr")
+
+    def action_show_tab(self, kind: str) -> None:
+        self.query_one(Tabs).active = kind
 
     # -- 詳細 ---------------------------------------------------------------
 

@@ -454,6 +454,45 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(fake.opened, opened)
                     self.assertEqual(len(app._notifications), notices)
 
+    async def test_hjkl_and_arrows_on_list(self):
+        fake = Fake(
+            prs=[pr(3), pr(2)],
+            issues=[issue(10), issue(11)],
+            detail={"body": "b", "state": "OPEN", "comments": []},
+        )
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(40, 30)) as pilot:
+            await self.settle(app, pilot)
+            view = app.query_one("#list", ListView)
+            for left, down, up, right in (("h", "j", "k", "l"), ("left", "down", "up", "right")):
+                with self.subTest(right=right):
+                    await pilot.press(down)
+                    self.assertEqual(view.index, 1)
+                    await pilot.press(up)
+                    self.assertEqual(view.index, 0)
+                    for key, kind in ((right, "issues"), (right, "issues"), (left, "pr"), (left, "pr")):
+                        await pilot.press(key)
+                        await self.settle(app, pilot)
+                        self.assertEqual(app.kind, kind)
+                        self.assertEqual(self.rows(app)[0].kind, kind)
+
+            # タブをクリックした後も一覧を操作できる
+            await pilot.click("#issues")
+            await self.settle(app, pilot)
+            await pilot.press("down", "left")
+            await self.settle(app, pilot)
+            self.assertEqual(app.kind, "pr")
+
+            # 詳細の h はタブを変えず一覧に戻る
+            await pilot.press("l")
+            await self.settle(app, pilot)
+            await pilot.press("enter")
+            await self.settle(app, pilot)
+            await pilot.press("l", "right", "left", "h")
+            await self.settle(app, pilot)
+            self.assertIsNone(app.current)
+            self.assertEqual(app.kind, "issues")
+
     async def test_back_to_list(self):
         fake = Fake(
             prs=[pr(3), pr(2)],
