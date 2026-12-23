@@ -17,8 +17,13 @@ local TERMINAL = "com.superlogical.terminal"
 -- 現在のペインの前面プロセスの作業ディレクトリ (取れなければ $HOME)
 local function current_cwd()
   local ok, proc = pcall(rex.block.call, TERMINAL, "process", {})
-  if ok and type(proc) == "table" and proc.foreground and proc.foreground.cwd then
-    return proc.foreground.cwd
+  if ok and type(proc) == "table" then
+    -- Codex は自分の cwd を読ませないので, 起動元のシェルで補う
+    for _, entry in ipairs({ proc.foreground or {}, proc.child or {} }) do
+      if entry.cwd then
+        return entry.cwd
+      end
+    end
   end
   return os.getenv("HOME")
 end
@@ -53,24 +58,24 @@ rex.action({
   end,
 })
 
--- repo-hub の左側が占める割合。repo-hub の幅は 1 - この値 (40%)
-local REPO_HUB_LEFT = 0.6
+-- 右ペインの左側が占める割合。右ペインの幅は 1 - この値 (40%)
+local SIDE_PANE_LEFT = 0.6
 
 -- Rex の Autobalance splits がオンだと, 開いた直後にアプリが均等割りへ直す。
 -- それを待ってから幅を指定し直す (後から動かした境界線は均等割りの対象外になる)。
-local function keep_repo_hub_width(window_id, left_id, right_id)
+local function keep_side_pane_width(window_id, left_id, right_id)
   for _ = 1, 20 do
     rex.exec({ "sleep", "0.05" }) -- action の中では rex.sleep が使えない
     local view = rex.session.view({})
     for _, window in ipairs(view and view.windows or {}) do
       for _, layer in ipairs(window.window_id == window_id and window.layers or {}) do
         local split = layer.kind == "tiled" and layer.layout and layer.layout.split
-        if split and math.abs(split.ratio - REPO_HUB_LEFT) > 0.001 then
+        if split and math.abs(split.ratio - SIDE_PANE_LEFT) > 0.001 then
           local _, err = rex.session.resize_pane({
             direction = "horizontal",
             before_block_id = left_id,
             after_block_id = right_id,
-            ratio = REPO_HUB_LEFT,
+            ratio = SIDE_PANE_LEFT,
           })
           if err then
             error(err, 0)
@@ -82,12 +87,9 @@ local function keep_repo_hub_width(window_id, left_id, right_id)
   end
 end
 
--- 今のリポジトリの PR / Issue を右ペインで開閉する (.zsh/bin/repo-hub)
-rex.action({
-  name = "repo_hub_toggle",
-  title = "Repo Hub (PR / Issues)",
-  run = function(ctx)
-    local label = "repo-hub"
+-- .zsh/bin 配下の TUI を右ペインで開閉する。script は ~/.zsh/bin からの相対パス
+local function toggle_side_pane(label, script)
+  return function(ctx)
     local view, err = rex.session.view({})
     if not view then
       error(err, 0)
@@ -118,12 +120,12 @@ rex.action({
     end
 
     -- $HOME はペインを実行する host で展開する (このファイルは手元の Mac で動くことがある)
-    local command = { "sh", "-c", 'exec uv run --script "$HOME/.zsh/bin/repo-hub/repo_hub.py"' }
+    local command = { "sh", "-c", 'exec uv run --script "$HOME/.zsh/bin/' .. script .. '"' }
     local created, split_err = rex.session.new_split({
       anchor_id = anchor_id,
       direction = "horizontal",
       side = "after",
-      ratio = REPO_HUB_LEFT,
+      ratio = SIDE_PANE_LEFT,
       focus = true,
       layout = rex.layout.block({
         flavor = "com.superlogical.terminal.shell",
@@ -136,9 +138,23 @@ rex.action({
       error(split_err, 0)
     end
     if left_id then
-      keep_repo_hub_width(view.active_window_id, left_id, created.block_ids[1])
+      keep_side_pane_width(view.active_window_id, left_id, created.block_ids[1])
     end
-  end,
+  end
+end
+
+-- 今のリポジトリの PR / Issue
+rex.action({
+  name = "repo_hub_toggle",
+  title = "Repo Hub (PR / Issues)",
+  run = toggle_side_pane("repo-hub", "repo-hub/repo_hub.py"),
+})
+
+-- 同じプロジェクトで動くコーディングエージェントの進捗
+rex.action({
+  name = "progress_board_toggle",
+  title = "進捗ボード (Agents)",
+  run = toggle_side_pane("progress-board", "progress-board/progress_board.py"),
 })
 
 ---------------------------------------------------------------------------
@@ -222,6 +238,8 @@ rex.bind("shift+f2", "session.rename")
 
 rex.bind(p("g"), "lazygit_float")
 rex.bind(p("i"), "repo_hub_toggle")
+rex.bind(p("a"), "progress_board_toggle")
+rex.bind("ctrl+shift+a", "progress_board_toggle")
 rex.bind(p("shift+/"), "client.key_hints.show") -- ?
 -- vim / tmux に合わせて prefix p は貼り付けにし,
 -- パレットは vim のコマンドラインと同じ : に置く

@@ -82,6 +82,33 @@ sub-issue は親の下に, stack PR は最下層の open PR の下に並びま�
 `uv` と認証済みの `gh` が必要です。実装は `.zsh/bin/repo-hub/`, テストは
 `uv run --script .zsh/bin/repo-hub/test_repo_hub.py` で実行します。
 
+### Rex の進捗ボード (コーディングエージェントの一覧)
+
+Rex で `prefix a` (`ctrl+e` → `a`) か `ctrl+shift+a` を押すと, フォーカス中のペインと同じプロジェクトで動いている
+Claude Code / Codex / OpenCode が右ペイン (幅 40%) に並びます。もう一度押すか `q` で閉じます。
+ほかの window や Rex のセッション, 同じリポジトリの worktree で動いているものも含みます。
+3 秒ごとに自動で更新します。
+
+| 操作 | 内容 |
+| --- | --- |
+| `j` / `k`, 矢印 | 移動 (詳細ではスクロール) |
+| `enter` / `l`, 行クリック | 詳細 (委譲した作業, 指示の履歴, PR, 要約) を表示 |
+| `escape` / `h`, `← 一覧` クリック | 一覧に戻る |
+| `g` | そのエージェントのペインへ移動 |
+| `s` | 要約 (目的 / 判断待ち / 現在地 / 決まったこと / 次の一手) を作成・更新 |
+| `r` | すぐに更新 |
+| `q` | 閉じる |
+
+- 要約は `s` を押したときだけ作ります。Codex / OpenCode の会話も, 指示と最後の返答を `claude -p` に
+  渡して要約します。元の会話には書き込みません。
+- 要約は `~/.local/state/progress-board/summaries/` に保存します。
+- OpenCode の会話は `.config/opencode/plugins/progress-board` が書き出す ID で特定します。
+- tmux の中で動いているエージェントは対象外です。
+- 会話の記録は各エージェントの内部ファイルから読むため, 更新で読めなくなることがあります。
+
+`uv` が必要です。実装は `.zsh/bin/progress-board/`, テストは
+`uv run --script .zsh/bin/progress-board/test_progress_board.py` で実行します。
+
 ## コーディングエージェントの共通設定例
 
 Claude Code と Codex は、認証・端末固有パス・プロジェクト履歴などを実設定に
