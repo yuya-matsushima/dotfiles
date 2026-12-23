@@ -14,8 +14,8 @@
 #      - unrelated Hook の保持
 #      - 生成 JSON が jq empty を通る
 #      - Pi 拡張 (存在検査のみ, Linux のみ) が欠けていると install が失敗する
-#   3. OpenCode V1 / V2 設定
-#      - V1 tui.json / V2 cli.json の JSON / schema
+#   3. OpenCode 設定
+#      - cli.json の JSON / schema
 #   4. bin/link.sh
 #      - クリーンな HOME にディレクトリを含む TARGETS を link できる
 #        (Pi 拡張ファイルを含む)
@@ -33,7 +33,6 @@ GUARD_BASH="$REPO_ROOT/.codex/hooks/guard-force-push.sh"
 AGENT_HOOKS="$REPO_ROOT/bin/agent_hooks.sh"
 LINK_SH="$REPO_ROOT/bin/link.sh"
 OPENCODE_CLI="$REPO_ROOT/.config/opencode/cli.json"
-OPENCODE_TUI="$REPO_ROOT/.config/opencode/tui.json"
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -231,19 +230,12 @@ n=$(jq '[.hooks | .. | objects | select(has("command")) | .command | select(cont
 if [ "$n" = "0" ]; then pass; else fail "expected 0, got $n"; fi
 
 # ------------------------------------------------------------------
-# 4. OpenCode V1 / V2 config
+# 4. OpenCode config
 # ------------------------------------------------------------------
-echo "# OpenCode V1 / V2 config"
+echo "# OpenCode config"
 
 current_case="OpenCode CLI config is valid V2 JSON"
 if jq -e '."$schema" == "https://opencode.ai/v2/cli.json"' "$OPENCODE_CLI" >/dev/null; then
-    pass
-else
-    fail "invalid JSON or schema"
-fi
-
-current_case="OpenCode TUI config is valid V1 JSON"
-if jq -e '."$schema" == "https://opencode.ai/tui.json"' "$OPENCODE_TUI" >/dev/null; then
     pass
 else
     fail "invalid JSON or schema"
