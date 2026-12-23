@@ -11,8 +11,8 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import time
+import tomllib
 import uuid
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -271,54 +271,26 @@ def parse(text: str, talk: Talk, before: Map | None) -> Map:
 
 
 # ---------------------------------------------------------------------------
-# モデルの切り替え
+# モデルの呼び出し
 # ---------------------------------------------------------------------------
 
-# "サービス/モデル"。先頭が既定。~/.config/progress-board/models.json に同じ形の配列を書くと差し替わる
-CHOICES = [
-    "claude/sonnet",
-    "codex/gpt-6.2-sol",
-    "opencode/opencode-go/gpt-6-luna",
-]
+CONFIG = Path(__file__).with_name("config.toml")
 SERVICES = ("claude", "codex", "opencode")
-CHOICES_FILE = Path("~/.config/progress-board/models.json").expanduser()
-
-
-def choices() -> list[str]:
-    """選べるモデル。CLI が入っていないサービスは除く。"""
-    try:
-        names = json.loads(CHOICES_FILE.read_text())
-    except (OSError, ValueError):
-        names = None
-    if not isinstance(names, list):
-        names = CHOICES
-    found = []
-    for name in names:
-        service, _, model = name.partition("/") if isinstance(name, str) else ("", "", "")
-        # 先頭が - のモデル名は, CLI のオプションとして読まれてしまう
-        if service in SERVICES and model and not model.startswith("-") and shutil.which(service):
-            found.append(name)
-    return found
 
 
 def chosen() -> str:
-    """いま使うモデル。選べるものがなければ空。"""
-    names = choices()
+    """設定ファイルで選んだモデル ("サービス/モデル")。
+
+    指定が間違っているときは既定に戻さず失敗させる。会話を意図しないサービスへ送らないため。
+    """
     try:
-        saved = (STATE_DIR / "model").read_text().strip()
-    except OSError:
-        saved = ""
-    return saved if saved in names else next(iter(names), "")
-
-
-def choose_next() -> str:
-    names = choices()
-    if not names:
-        return ""
-    now = chosen()
-    name = names[(names.index(now) + 1) % len(names)]
-    STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-    (STATE_DIR / "model").write_text(name + "\n")
+        name = tomllib.loads(CONFIG.read_text()).get("model")
+    except (OSError, ValueError) as e:
+        raise RuntimeError(f"{CONFIG.name} を読めません: {e}") from e
+    service, _, model = name.partition("/") if isinstance(name, str) else ("", "", "")
+    # 先頭が - のモデル名は, CLI のオプションとして読まれてしまう
+    if service not in SERVICES or not model or model.startswith("-"):
+        raise RuntimeError(f"{CONFIG.name} の model が正しくありません: {name}")
     return name
 
 
@@ -451,8 +423,6 @@ async def call_model(name: str, text: str) -> tuple[str, tuple[int, int]]:
     """記録だけを渡して答えさせる。元の会話には何も書き込まない。(返答, (入力, 出力) トークン)"""
     service, _, model = name.partition("/")
     calls = {"claude": call_claude, "codex": call_codex, "opencode": call_opencode}
-    if service not in calls:
-        raise RuntimeError("使えるモデルがありません")
     return await calls[service](model, text)
 
 

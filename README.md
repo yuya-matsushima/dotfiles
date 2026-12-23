@@ -96,7 +96,6 @@ Claude Code / Codex / OpenCode が右ペイン (幅 40%) に並びます。も�
 | `escape` / `h`, `← 一覧` クリック | 一覧に戻る |
 | `g` | そのエージェントのペインへ移動 |
 | `s` | 作業の地図をいま作り直す |
-| `m` | 地図を作るモデルを切り替える |
 | `r` | すぐに更新 |
 | `q` | 閉じる |
 
@@ -104,9 +103,9 @@ Claude Code / Codex / OpenCode が右ペイン (幅 40%) に並びます。も�
   検討のように Issue がない作業でも作ります。会話からの推定なので, 根拠の指示の番号を `[3]` のように添えます。
 - 地図は, ボードを開いている間, 応答が終わるたびに自動で更新します。前回の地図と増えた会話だけを渡し,
   使ったトークン数を表示します。総数が決まっている作業だけ `3/5` のように数を出します。
-- 地図を作るモデルの既定は `claude/sonnet` です。`m` で `codex/gpt-6.2-sol`,
-  `opencode/opencode-go/gpt-6-luna` に切り替えられ, 選択は次回も残ります。候補を変えるときは
-  `~/.config/progress-board/models.json` に `["claude/haiku", "codex/gpt-6.2-sol"]` の形で書きます。
+- 地図を作るモデルは `.zsh/bin/progress-board/config.toml` の `model` で指定します (既定は `claude/sonnet`)。
+  `claude/haiku`, `codex/gpt-6.2-sol`, 例外的に使う OpenCode のモデルもコメントで並べてあります。次の更新から
+  反映され, 値が正しくないときは地図を作らずエラーを表示します。
 - **会話の内容は, 選んだサービスに送られます。** 別のエージェントの会話も同じです。元の会話には書き込みません。
 - 地図は `~/.local/state/progress-board/maps/` に保存し, 30 日更新がなければ消します。
 - OpenCode の会話は `.config/opencode/plugins/progress-board` が書き出す ID で特定します。

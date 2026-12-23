@@ -282,7 +282,6 @@ class ProgressBoard(App[None]):
         Binding("k", "move(-1)", "Up"),
         Binding("g", "jump", "Pane"),
         Binding("s", "remap", "Update map"),
-        Binding("m", "next_model", "Switch model"),
         Binding("r", "refresh", "Refresh"),
     ]
 
@@ -311,7 +310,7 @@ class ProgressBoard(App[None]):
             yield Static(id="map-note", markup=False)
             yield Static(id="subs", markup=False)
             yield Static(id="turns", markup=False)
-        yield Static("enter 詳細  g ペインへ  s 地図を更新  m モデル  r 更新  q 閉じる", id="keys", markup=False)
+        yield Static("enter 詳細  g ペインへ  s 地図を更新  r 更新  q 閉じる", id="keys", markup=False)
 
     def on_mount(self) -> None:
         self.query_one("#list", ListView).focus()
@@ -517,13 +516,6 @@ class ProgressBoard(App[None]):
             await asyncio.to_thread(rex, "block", "focus", block_id)
         except RexError as e:
             self.notify(f"ペインへ移動できませんでした: {e}", severity="error", markup=False)
-
-    def action_next_model(self) -> None:
-        name = worklog.choose_next()
-        if name:
-            self.notify(f"次の更新から {name} で地図を作ります。", markup=False)
-        else:
-            self.notify("使えるモデルがありません。", severity="warning", markup=False)
 
     async def action_remap(self) -> None:
         agent = self.target()

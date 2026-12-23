@@ -54,8 +54,10 @@ tmux の中のエージェント, 別 host のエージェント, Pi などほ�
 
 - 前回の地図と増えた会話だけを渡す。返答から抜けたステップは前回のまま残し, 題も変えない。
 - 「あなたの番」は, 引用が最後の返答に実在するかを照合し, 会話が進んだら消す。
-- モデルの既定は Sonnet, Codex は `gpt-6.2-sol`, OpenCode は `gpt-6-luna`。2026-12-23 に実際の会話 14 件で
-  試し, 「あなたの番」の有無の判定は Sonnet と Haiku で一致した。1 回の費用は Sonnet が約 $0.03〜0.06,
+- モデルは `config.toml` で指定する。うっかり変わると困るので, 画面や環境変数では切り替えず, 変更が
+  `git diff` に出るようにする。
+- 既定は Sonnet。Haiku と Codex の `gpt-6.2-sol` も使い, OpenCode の `gpt-6-luna` は例外的に使う。
+  2026-12-23 に実際の会話 14 件で試し, 「あなたの番」の有無の判定は Sonnet と Haiku で一致した。1 回の費用は Sonnet が約 $0.03〜0.06,
   Haiku が約 $0.002〜0.006。OpenCode は DeepSeek 以外の安い 8 モデルを作り物の会話 3 場面で比べ, 判定が
   正しいもののうち速くて安いものを選んだ (Codex も同じ 3 場面だけで確認)。
 - 記録の中の文章に釣られて操作しないよう, 道具を外して呼ぶ。Claude は `--tools ""`, OpenCode はすべて断る
@@ -73,7 +75,8 @@ tmux の中のエージェント, 別 host のエージェント, Pi などほ�
 
 - `.zsh/bin/progress-board/agents.py`: 読み取り (UI に依存しない)
 - `.zsh/bin/progress-board/progress_board.py`: Textual の画面
-- `.zsh/bin/progress-board/worklog.py`: 作業の地図の生成と検査, モデルの切り替え
+- `.zsh/bin/progress-board/config.toml`: 使うモデル
+- `.zsh/bin/progress-board/worklog.py`: 作業の地図の生成と検査, モデルの呼び出し
 - `.zsh/bin/progress-board/test_progress_board.py`: テスト
 - `.config/opencode/plugins/progress-board/`: 会話 ID を書き出す TUI plugin
 - `.config/rex/init.lua`: `progress_board_toggle`。開閉の処理は repo-hub と共用する

@@ -330,7 +330,6 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         super().setUp()
         for patch in (
             mock.patch.object(worklog, "STATE_DIR", self.dir),
-            mock.patch.object(worklog, "CHOICES_FILE", self.dir / "models.json"),
             mock.patch.object(worklog, "call_model", mock.AsyncMock(side_effect=AssertionError("呼ばない"))),
         ):
             patch.start()
@@ -445,8 +444,9 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
 class WorklogTest(TempCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         super().setUp()
-        for name, value in (("STATE_DIR", self.dir), ("CHOICES_FILE", self.dir / "models.json")):
-            patch = mock.patch.object(worklog, name, value)
+        for patch in (
+            mock.patch.object(worklog, "STATE_DIR", self.dir),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -493,16 +493,20 @@ class WorklogTest(TempCase, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("指示0\n", text)
         self.assertIn("省略", text)
 
-    def test_switch_model(self):
-        with mock.patch.object(worklog.shutil, "which", lambda name: name != "codex"):
-            self.assertEqual(worklog.chosen(), "claude/sonnet")
-            self.assertEqual(worklog.choose_next(), "opencode/opencode-go/gpt-6-luna")
-            self.assertEqual(worklog.chosen(), "opencode/opencode-go/gpt-6-luna")
-            self.assertEqual(worklog.choose_next(), "claude/sonnet")
-            names = ["codex/x", "claude/--bad", "other/x", 3, "claude/opus"]
-            worklog.CHOICES_FILE.write_text(json.dumps(names))
-            self.assertEqual(worklog.choices(), ["claude/opus"])
-            self.assertEqual(worklog.chosen(), "claude/opus")
+    async def test_model_from_config(self):
+        self.assertEqual(worklog.chosen(), "claude/sonnet")  # リポジトリの設定
+        config = self.dir / "config.toml"
+        model = mock.AsyncMock()
+        with mock.patch.object(worklog, "CONFIG", config):
+            for name in ("claude/haiku", "codex/gpt-6.2-sol", "opencode/opencode-go/gpt-6-luna"):
+                config.write_text(f'model = "{name}"')
+                self.assertEqual(worklog.chosen(), name)
+            # 間違った指定では, 既定に戻さず, どこにも送らない
+            for text in ('model = "haiku"', 'model = "claude/--bad"', 'model = "other/x"', "model = 1", "", "x"):
+                config.write_text(text)
+                with self.assertRaisesRegex(RuntimeError, "config.toml"):
+                    await worklog.update(agent("a"), model)
+        model.assert_not_awaited()
 
     async def test_replies_of_each_service(self):
         codex = [
