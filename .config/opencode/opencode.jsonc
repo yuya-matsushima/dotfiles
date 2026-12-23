@@ -3,7 +3,8 @@
   "model": "opencode-go/deepseek-v4.1-flash",
   "small_model": "opencode-go/gpt-6-luna",
   "lsp": false,
-  "autoupdate": true,
+  // 更新は各マシンの mise で行うため、自動更新は止める
+  "autoupdate": false,
   "enabled_providers": [
     "opencode-go",
     "opencode"
