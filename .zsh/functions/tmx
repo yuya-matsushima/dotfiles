@@ -51,7 +51,7 @@ _ymt_tmx() {
   if [ -z $session ]; then
     session='base'
   fi
-  local sessions=($(tmux list-sessions | sed -E 's/^(.+): .+$/\1/'))
+  local sessions=($(tmux list-sessions 2>/dev/null | sed -E 's/^(.+): .+$/\1/'))
 
   # 一致する session がある場合には switch
   if (( ${sessions[(Ie)$session]} )); then

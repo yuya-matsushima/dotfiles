@@ -44,6 +44,9 @@ install_aur() {
 # Arch 名 (対応する Homebrew ツール):
 #   erdtree (erdtree) / ast-grep (ast-grep) / go-yq (yq)
 #
+# ghostty-terminfo: Mac の Ghostty から SSH すると TERM=xterm-ghostty になり,
+#   terminfo が無いと tmux 等が "missing or unsuitable terminal" で起動しない
+#
 # omarchy base が導入するため含めないもの:
 #   bat eza fd fzf imagemagick jq nvim(neovim) postgresql-libs(libpq)
 #   qrencode ripgrep tldr(tealdeer 相当) tmux tree-sitter-cli zoxide
@@ -80,7 +83,8 @@ install_official \
     stern \
     wget \
     bind \
-    7zip
+    7zip \
+    ghostty-terminfo
 
 # 公式リポジトリに無いツールは AUR から導入する。
 # Arch (対応する Homebrew ツール):
