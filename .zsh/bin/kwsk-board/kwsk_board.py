@@ -259,7 +259,7 @@ class BackBar(Static):
         self.app.action_close_detail()
 
 
-class ProgressBoard(App[None]):
+class KwskBoard(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS = """
     #title { height: 1; padding: 0 1; text-style: bold; text-wrap: nowrap; text-overflow: ellipsis; }
@@ -531,10 +531,10 @@ class ProgressBoard(App[None]):
 def report_app() -> None:
     """Rex のペインに, Python ではなくボード自身の名前を出す (OSC 7501 の app)。"""
     if os.environ.get("REX_BLOCK") and sys.stdout.isatty():
-        sys.stdout.write("\x1b]7501;state=idle:app=progress-board\x1b\\")
+        sys.stdout.write("\x1b]7501;state=idle:app=kwsk-board\x1b\\")
         sys.stdout.flush()
 
 
 if __name__ == "__main__":
     report_app()
-    ProgressBoard().run()
+    KwskBoard().run()

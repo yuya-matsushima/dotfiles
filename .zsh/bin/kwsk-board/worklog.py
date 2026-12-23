@@ -273,7 +273,7 @@ def parse(text: str, talk: Talk, before: Map | None) -> Map:
 # モデルの呼び出し
 # ---------------------------------------------------------------------------
 
-MODEL_ENV = "PROGRESS_BOARD_MODEL"
+MODEL_ENV = "KWSK_BOARD_MODEL"
 DEFAULT_MODEL = "claude/sonnet"
 SERVICES = ("claude", "codex", "opencode")
 
@@ -383,13 +383,13 @@ async def call_opencode(model: str, text: str) -> tuple[str, tuple[int, int]]:
         "system": "入力の指示に従い, 文章だけを返す。",
         "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
     }
-    env = {"OPENCODE_CONFIG_CONTENT": json.dumps({"agents": {"progress-board": agent}})}
+    env = {"OPENCODE_CONFIG_CONTENT": json.dumps({"agents": {"kwsk-board": agent}})}
     # 履歴を残さない指定がないので, 自分で決めた ID で会話を作り, 終わったらそれだけを消す
     session = f"ses_{uuid.uuid4().hex[:26]}"
     try:
         out = await run(
-            ["opencode", "run", "--standalone", "--archived", "--title", "progress-board",
-             "--session", session, "--agent", "progress-board", "--format", "json",
+            ["opencode", "run", "--standalone", "--archived", "--title", "kwsk-board",
+             "--session", session, "--agent", "kwsk-board", "--format", "json",
              "--model", model],
             f"{PROMPT}\n\n{text}",
             env,

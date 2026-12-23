@@ -1,8 +1,8 @@
 /**
- * 表示中の会話 ID を, Rex の進捗ボード (.zsh/bin/progress-board) 向けに書き出す TUI plugin。
+ * 表示中の会話 ID を, Rex の進捗ボード (.zsh/bin/kwsk-board) 向けに書き出す TUI plugin。
  *
  * OpenCode の会話は共有サーバーが持つため, 外からはペインと会話を対応付けられない。
- * ペインごとに <state>/progress-board/opencode/<block id>.json へ { pid, sessionID } を置く。
+ * ペインごとに <state>/kwsk-board/opencode/<block id>.json へ { pid, sessionID } を置く。
  * 画面には何も描かない。Rex の外では何もしない。
  */
 import { Plugin } from "@opencode/plugin/tui"
@@ -13,13 +13,13 @@ import { join } from "node:path"
 const INTERVAL_MS = 1000
 
 export default Plugin.define({
-    id: "me.progress-board",
+    id: "me.kwsk-board",
     setup(context: any) {
         const block = process.env.REX_BLOCK?.replace(/^block:/, "")
         if (!block || !/^[\w-]+$/.test(block)) return
 
         const state = process.env.XDG_STATE_HOME || join(homedir(), ".local/state")
-        const dir = join(state, "progress-board", "opencode")
+        const dir = join(state, "kwsk-board", "opencode")
         const file = join(dir, `${block}.json`)
         let written: string | undefined
 

@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 HOME = Path.home()
-STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "progress-board"
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "kwsk-board"
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 CODEX_DIR = Path(os.environ.get("CODEX_HOME") or HOME / ".codex")
 OPENCODE_DB = (

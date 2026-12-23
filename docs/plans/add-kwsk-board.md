@@ -1,6 +1,8 @@
-# 進捗ボード (progress-board) 追加計画
+# 進捗ボード (kwsk-board) 追加計画
 
-**ブランチ**: `feature/progress-board`
+名前は, `kwsk` (前提を聞き直す skill) を使わずに作業できるようにする, という目標から付けた。
+
+**ブランチ**: `feature/progress-board` (改名前の名前のまま)
 
 ## 目的
 
@@ -33,7 +35,7 @@ tmux の中のエージェント, 別 host のエージェント, Pi などほ�
 | --- | --- | --- |
 | Claude | `~/.claude/sessions/<pid>.json` | `~/.claude/projects/*/<ID>.jsonl` と `<ID>/subagents/` |
 | Codex | `~/.codex/thread-writer-locks/<ID>.lock` を持つ pid (Linux は `/proc/locks`, macOS は `lsof`) | `~/.codex/state_5.sqlite` と rollout の JSONL |
-| OpenCode | TUI plugin が `~/.local/state/progress-board/opencode/<block>.json` に書く | `~/.local/share/opencode/opencode.db` |
+| OpenCode | TUI plugin が `~/.local/state/kwsk-board/opencode/<block>.json` に書く | `~/.local/share/opencode/opencode.db` |
 
 - OpenCode は会話を共有サーバーが持つため, pid からは引けない。
 - Codex はプロセスの cwd も環境変数も読めない。cwd は起動元のシェルか会話の記録で補う。
@@ -54,7 +56,7 @@ tmux の中のエージェント, 別 host のエージェント, Pi などほ�
 
 - 前回の地図と増えた会話だけを渡す。返答から抜けたステップは前回のまま残し, 題も変えない。
 - 「あなたの番」は, 引用が最後の返答に実在するかを照合し, 会話が進んだら消す。
-- モデルは環境変数 `PROGRESS_BOARD_MODEL` で指定する。うっかり変わると困るので, 画面からは切り替えない。
+- モデルは環境変数 `KWSK_BOARD_MODEL` で指定する。うっかり変わると困るので, 画面からは切り替えない。
 - 既定は Sonnet。Haiku と Codex の `gpt-6.2-sol` も使い, OpenCode の `gpt-6-luna` は例外的に使う。
   2026-12-23 に実際の会話 14 件で試し, 「あなたの番」の有無の判定は Sonnet と Haiku で一致した。1 回の費用は Sonnet が約 $0.03〜0.06,
   Haiku が約 $0.002〜0.006。OpenCode は DeepSeek 以外の安い 8 モデルを作り物の会話 3 場面で比べ, 判定が
@@ -72,12 +74,12 @@ tmux の中のエージェント, 別 host のエージェント, Pi などほ�
 
 ## 構成
 
-- `.zsh/bin/progress-board/agents.py`: 読み取り (UI に依存しない)
-- `.zsh/bin/progress-board/progress_board.py`: Textual の画面
-- `.zsh/bin/progress-board/worklog.py`: 作業の地図の生成と検査, モデルの呼び出し
-- `.zsh/bin/progress-board/test_progress_board.py`: テスト
-- `.config/opencode/plugins/progress-board/`: 会話 ID を書き出す TUI plugin
-- `.config/rex/init.lua`: `progress_board_toggle`。開閉の処理は repo-hub と共用する
+- `.zsh/bin/kwsk-board/agents.py`: 読み取り (UI に依存しない)
+- `.zsh/bin/kwsk-board/kwsk_board.py`: Textual の画面
+- `.zsh/bin/kwsk-board/worklog.py`: 作業の地図の生成と検査, モデルの呼び出し
+- `.zsh/bin/kwsk-board/test_kwsk_board.py`: テスト
+- `.config/opencode/plugins/kwsk-board/`: 会話 ID を書き出す TUI plugin
+- `.config/rex/init.lua`: `kwsk_board_toggle`。開閉の処理は repo-hub と共用する
 
 ## 検証
 

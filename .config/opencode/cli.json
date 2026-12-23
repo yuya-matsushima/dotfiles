@@ -34,5 +34,5 @@
     "session.line.up": "alt+p",
     "session.line.down": "alt+n"
   },
-  "plugins": ["./plugins/statusline", "./plugins/progress-board"]
+  "plugins": ["./plugins/statusline", "./plugins/kwsk-board"]
 }

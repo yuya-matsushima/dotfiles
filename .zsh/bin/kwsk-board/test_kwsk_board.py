@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["textual==8.2.8"]
 # ///
-"""進捗ボードのテスト。実行: uv run --script test_progress_board.py"""
+"""進捗ボードのテスト。実行: uv run --script test_kwsk_board.py"""
 
 import json
 import os
@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import agents  # noqa: E402
-import progress_board as pb  # noqa: E402
+import kwsk_board as pb  # noqa: E402
 import worklog  # noqa: E402
 from agents import Agent, Reader, Sub, Talk, Turn  # noqa: E402
 from textual.widgets import ListView, Static  # noqa: E402
@@ -338,7 +338,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
 
     async def test_list_detail_and_update(self):
         scanner = FakeScanner(agent("a", state="working", message="作業"), agent("b", kind="Codex"))
-        app = pb.ProgressBoard(scanner, make_map)
+        app = pb.KwskBoard(scanner, make_map)
         async with app.run_test(size=(40, 30)) as pilot:
             await pilot.pause(0.2)
             self.assertEqual(app.selected_block(), "a")
@@ -359,7 +359,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
 
     async def test_closed_pane_returns_to_list(self):
         scanner = FakeScanner(agent("a"))
-        app = pb.ProgressBoard(scanner, make_map)
+        app = pb.KwskBoard(scanner, make_map)
         async with app.run_test() as pilot:
             await pilot.pause(0.2)
             await pilot.press("enter")
@@ -370,7 +370,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(app.query_one("#message").display)
 
     async def test_rex_error_is_shown(self):
-        app = pb.ProgressBoard(FakeScanner(agents.RexError("no server")), make_map)
+        app = pb.KwskBoard(FakeScanner(agents.RexError("no server")), make_map)
         async with app.run_test() as pilot:
             await pilot.pause(0.2)
             self.assertIn("no server", shown(app, "#message"))
@@ -387,7 +387,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             raise RuntimeError("だめ")
 
         found = agent("a")
-        app = pb.ProgressBoard(FakeScanner(found), count)
+        app = pb.KwskBoard(FakeScanner(found), count)
         async with app.run_test() as pilot:
             await pilot.pause(0.3)
             await pilot.press("enter")
@@ -414,7 +414,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         await make_map(found)
         found.talk.turns[-1].reply = "途中"
         updater = mock.AsyncMock()
-        app = pb.ProgressBoard(FakeScanner(found), updater)
+        app = pb.KwskBoard(FakeScanner(found), updater)
         async with app.run_test() as pilot:
             await pilot.pause(0.2)
             updater.assert_not_awaited()

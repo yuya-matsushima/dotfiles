@@ -82,7 +82,7 @@ sub-issue は親の下に, stack PR は最下層の open PR の下に並びま�
 `uv` と認証済みの `gh` が必要です。実装は `.zsh/bin/repo-hub/`, テストは
 `uv run --script .zsh/bin/repo-hub/test_repo_hub.py` で実行します。
 
-### Rex の進捗ボード (コーディングエージェントの一覧)
+### kwsk-board (コーディングエージェントの進捗ボード)
 
 Rex で `prefix a` (`ctrl+e` → `a`) か `ctrl+shift+a` を押すと, フォーカス中のペインと同じプロジェクトで動いている
 Claude Code / Codex / OpenCode が右ペイン (幅 40%) に並びます。もう一度押すか `q` で閉じます。
@@ -103,17 +103,17 @@ Claude Code / Codex / OpenCode が右ペイン (幅 40%) に並びます。も�
   検討のように Issue がない作業でも作ります。会話からの推定なので, 根拠の指示の番号を `[3]` のように添えます。
 - 地図は, ボードを開いている間, 応答が終わるたびに自動で更新します。前回の地図と増えた会話だけを渡し,
   使ったトークン数を表示します。総数が決まっている作業だけ `3/5` のように数を出します。
-- 地図を作るモデルは, `.zshrc` の環境変数 `PROGRESS_BOARD_MODEL` で指定します (既定は `claude/sonnet`)。
+- 地図を作るモデルは, `.zshrc` の環境変数 `KWSK_BOARD_MODEL` で指定します (既定は `claude/sonnet`)。
   ほかの候補もコメントで並べてあります。特定のマシンだけ変えるときは `~/.zshrc_local` で上書きします。
   ボードを開き直すと反映され, 値が正しくないときは地図を作らずエラーを表示します。
 - **会話の内容は, 選んだサービスに送られます。** 別のエージェントの会話も同じです。元の会話には書き込みません。
-- 地図は `~/.local/state/progress-board/maps/` に保存し, 30 日更新がなければ消します。
-- OpenCode の会話は `.config/opencode/plugins/progress-board` が書き出す ID で特定します。
+- 地図は `~/.local/state/kwsk-board/maps/` に保存し, 30 日更新がなければ消します。
+- OpenCode の会話は `.config/opencode/plugins/kwsk-board` が書き出す ID で特定します。
 - tmux の中で動いているエージェントは対象外です。
 - 会話の記録は各エージェントの内部ファイルから読むため, 更新で読めなくなることがあります。
 
-`uv` が必要です。実装は `.zsh/bin/progress-board/`, テストは
-`uv run --script .zsh/bin/progress-board/test_progress_board.py` で実行します。
+`uv` が必要です。実装は `.zsh/bin/kwsk-board/`, テストは
+`uv run --script .zsh/bin/kwsk-board/test_kwsk_board.py` で実行します。
 
 ## コーディングエージェントの共通設定例
 

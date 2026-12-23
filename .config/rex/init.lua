@@ -152,9 +152,9 @@ rex.action({
 
 -- 同じプロジェクトで動くコーディングエージェントの進捗
 rex.action({
-  name = "progress_board_toggle",
-  title = "進捗ボード (Agents)",
-  run = toggle_side_pane("progress-board", "progress-board/progress_board.py"),
+  name = "kwsk_board_toggle",
+  title = "kwsk-board (進捗ボード)",
+  run = toggle_side_pane("kwsk-board", "kwsk-board/kwsk_board.py"),
 })
 
 ---------------------------------------------------------------------------
@@ -238,8 +238,8 @@ rex.bind("shift+f2", "session.rename")
 
 rex.bind(p("g"), "lazygit_float")
 rex.bind(p("i"), "repo_hub_toggle")
-rex.bind(p("a"), "progress_board_toggle")
-rex.bind("ctrl+shift+a", "progress_board_toggle")
+rex.bind(p("a"), "kwsk_board_toggle")
+rex.bind("ctrl+shift+a", "kwsk_board_toggle")
 rex.bind(p("shift+/"), "client.key_hints.show") -- ?
 -- vim / tmux に合わせて prefix p は貼り付けにし,
 -- パレットは vim のコマンドラインと同じ : に置く
