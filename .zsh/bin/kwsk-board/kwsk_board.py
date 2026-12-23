@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import textual.content
 import worklog
-from agents import Agent, RexError, Scanner, Sub, Turn, clean, first_line, rex
+from agents import Agent, RexError, Scanner, Sub, Turn, clean, first_line
 from markdown_it import MarkdownIt
 from rich.cells import cell_len
 from rich.text import Text
@@ -200,7 +200,7 @@ def ask_text(agent: Agent, board: Map | None) -> Text:
     if ask.recommend:
         text.append(f"\n推奨: {ask.recommend}", "not bold default")
     if not ask.quoted:
-        text.append("\n元の文と照合できません。ペインで確かめてください (g)", "not bold yellow")
+        text.append("\n元の文と照合できません。ペインで確かめてください", "not bold yellow")
     return text
 
 
@@ -413,7 +413,6 @@ class KwskBoard(App[None]):
         Binding("l", "open", "Detail"),
         Binding("j", "move(1)", "Down"),
         Binding("k", "move(-1)", "Up"),
-        Binding("g", "jump", "Pane"),
         Binding("s", "remap", "Update map"),
         Binding("r", "refresh", "Refresh"),
     ]
@@ -443,7 +442,7 @@ class KwskBoard(App[None]):
             yield Static(id="map-note", markup=False)
             yield Static(id="subs", markup=False)
             yield Static(id="turns", markup=False)
-        yield Static("enter 詳細  g ペインへ  s 進捗を更新  r 一覧を更新  q 閉じる", id="keys", markup=False)
+        yield Static("enter 詳細  s 進捗を更新  r 一覧を更新  q 閉じる", id="keys", markup=False)
 
     def on_mount(self) -> None:
         self.query_one("#list", ListView).focus()
@@ -639,16 +638,6 @@ class KwskBoard(App[None]):
             return
         view = self.query_one("#list", ListView)
         view.action_cursor_down() if step > 0 else view.action_cursor_up()
-
-    def action_jump(self) -> None:
-        if agent := self.target():
-            self.run_worker(self.jump(agent.block_id), group="jump", exclusive=True)
-
-    async def jump(self, block_id: str) -> None:
-        try:
-            await asyncio.to_thread(rex, "block", "focus", "-s", block_id, block_id)
-        except RexError as e:
-            self.notify(f"ペインへ移動できませんでした: {e}", severity="error", markup=False)
 
     async def action_remap(self) -> None:
         agent = self.target()
