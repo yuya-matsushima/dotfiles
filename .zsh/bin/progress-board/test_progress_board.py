@@ -330,6 +330,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         super().setUp()
         for patch in (
             mock.patch.object(worklog, "STATE_DIR", self.dir),
+            mock.patch.dict(os.environ, {worklog.MODEL_ENV: ""}),
             mock.patch.object(worklog, "call_model", mock.AsyncMock(side_effect=AssertionError("呼ばない"))),
         ):
             patch.start()
@@ -446,6 +447,7 @@ class WorklogTest(TempCase, unittest.IsolatedAsyncioTestCase):
         super().setUp()
         for patch in (
             mock.patch.object(worklog, "STATE_DIR", self.dir),
+            mock.patch.dict(os.environ, {worklog.MODEL_ENV: ""}),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -493,19 +495,20 @@ class WorklogTest(TempCase, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("指示0\n", text)
         self.assertIn("省略", text)
 
-    async def test_model_from_config(self):
-        self.assertEqual(worklog.chosen(), "claude/sonnet")  # リポジトリの設定
-        config = self.dir / "config.toml"
-        model = mock.AsyncMock()
-        with mock.patch.object(worklog, "CONFIG", config):
-            for name in ("claude/haiku", "codex/gpt-6.2-sol", "opencode/opencode-go/gpt-6-luna"):
-                config.write_text(f'model = "{name}"')
+    async def test_model_from_env(self):
+        def env(name):
+            return mock.patch.dict(os.environ, {worklog.MODEL_ENV: name})
+
+        for name in ("claude/haiku", "codex/gpt-6.2-sol", "opencode/opencode-go/gpt-6-luna"):
+            with env(name):
                 self.assertEqual(worklog.chosen(), name)
-            # 間違った指定では, 既定に戻さず, どこにも送らない
-            for text in ('model = "haiku"', 'model = "claude/--bad"', 'model = "other/x"', "model = 1", "", "x"):
-                config.write_text(text)
-                with self.assertRaisesRegex(RuntimeError, "config.toml"):
-                    await worklog.update(agent("a"), model)
+        with env(""):
+            self.assertEqual(worklog.chosen(), "claude/sonnet")
+        # 間違った指定では, 既定に戻さず, どこにも送らない
+        model = mock.AsyncMock()
+        for name in ("haiku", "claude/", "claude/--bad", "other/x"):
+            with env(name), self.assertRaisesRegex(RuntimeError, name):
+                await worklog.update(agent("a"), model)
         model.assert_not_awaited()
 
     async def test_replies_of_each_service(self):

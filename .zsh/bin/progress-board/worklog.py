@@ -12,7 +12,6 @@ import json
 import os
 import re
 import time
-import tomllib
 import uuid
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -274,23 +273,21 @@ def parse(text: str, talk: Talk, before: Map | None) -> Map:
 # モデルの呼び出し
 # ---------------------------------------------------------------------------
 
-CONFIG = Path(__file__).with_name("config.toml")
+MODEL_ENV = "PROGRESS_BOARD_MODEL"
+DEFAULT_MODEL = "claude/sonnet"
 SERVICES = ("claude", "codex", "opencode")
 
 
 def chosen() -> str:
-    """設定ファイルで選んだモデル ("サービス/モデル")。
+    """使うモデル ("サービス/モデル")。
 
     指定が間違っているときは既定に戻さず失敗させる。会話を意図しないサービスへ送らないため。
     """
-    try:
-        name = tomllib.loads(CONFIG.read_text()).get("model")
-    except (OSError, ValueError) as e:
-        raise RuntimeError(f"{CONFIG.name} を読めません: {e}") from e
-    service, _, model = name.partition("/") if isinstance(name, str) else ("", "", "")
+    name = os.environ.get(MODEL_ENV, "").strip() or DEFAULT_MODEL
+    service, _, model = name.partition("/")
     # 先頭が - のモデル名は, CLI のオプションとして読まれてしまう
     if service not in SERVICES or not model or model.startswith("-"):
-        raise RuntimeError(f"{CONFIG.name} の model が正しくありません: {name}")
+        raise RuntimeError(f"{MODEL_ENV} の値が正しくありません: {name}")
     return name
 
 

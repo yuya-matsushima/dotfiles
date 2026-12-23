@@ -1,9 +1,0 @@
-# 進捗ボードの設定。次に地図を更新するときから反映される。
-#
-# 地図を作るモデル。会話の内容は, ここで選んだサービスに送られる。
-model = "claude/sonnet"
-# model = "claude/haiku"
-# model = "codex/gpt-6.2-sol"
-
-# 例外的に使うもの
-# model = "opencode/opencode-go/gpt-6-luna"
