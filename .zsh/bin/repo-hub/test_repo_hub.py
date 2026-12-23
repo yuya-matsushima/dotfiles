@@ -191,6 +191,36 @@ class SmallTest(unittest.TestCase):
         self.assertEqual(html.count("<a "), 2)
         self.assertIn(f'<a href="{url(1)}">#1</a>', html)
 
+    def test_people(self):
+        def users(*names):
+            return [{"login": name} for name in names]
+
+        def row(item, kind):
+            data = hub.RepoData(REPO, "/repo")
+            return hub.row_text(hub.Row(item), kind, data).plain.split("\n")[0]
+
+        mine = pr(1, author={"login": "ann"}, assignees=users("ann"), isDraft=True)
+        self.assertEqual(row(mine, "pr"), "#1  DRAFT  @ann")
+        other = pr(1, author={"login": "app/bot"}, assignees=users("ann", "bob"))
+        self.assertEqual(row(other, "pr"), "#1 @bot 担当 @ann @bob")
+        self.assertEqual(row(issue(2, author={"login": "ann"}), "issues"), "#2")
+        self.assertEqual(row(issue(2, assignees=users("bob")), "issues"), "#2 担当 @bob")
+
+        reviewed = {
+            **other,
+            "reviewRequests": [{"login": "cat"}, {"name": "Core", "slug": "core"}],
+            "latestReviews": [
+                {"author": {"login": "cat"}, "state": "APPROVED"},
+                {"author": {"login": "dan"}, "state": "CHANGES_REQUESTED"},
+                {"author": {"login": "eve"}, "state": "PENDING"},
+            ],
+        }
+        self.assertEqual(
+            hub.people_text(reviewed, "pr").plain,
+            "作成 @bot\n担当 @ann @bob\nレビュー @cat 待ち @core 待ち @dan ✗ 変更依頼",
+        )
+        self.assertEqual(hub.people_text({"author": None}, "issues").plain, "作成 @ghost\n担当 なし")
+
     def test_check_badge(self):
         def badge(*checks):
             return hub.check_badge({"statusCheckRollup": list(checks)})

@@ -39,22 +39,24 @@ COMMENT_LIMIT = 30
 FILE_LINE_LIMIT = 3000
 
 PR_FIELDS = (
-    "number,title,state,author,isDraft,reviewDecision,statusCheckRollup,"
+    "number,title,state,author,assignees,isDraft,reviewDecision,statusCheckRollup,"
     "createdAt,url,closingIssuesReferences"
 )
 # parent / subIssues には gh 2.94 以降が必要。PLAIN は古い gh や
 # sub-issue のない GHES 向けの fallback。
 ISSUE_FIELDS = (
-    "number,title,state,author,labels,comments,createdAt,url,parent,"
+    "number,title,state,author,assignees,labels,comments,createdAt,url,parent,"
     "subIssues,subIssuesSummary,closedByPullRequestsReferences"
 )
-ISSUE_FIELDS_PLAIN = "number,title,state,author,labels,comments,createdAt,url"
+ISSUE_FIELDS_PLAIN = "number,title,state,author,assignees,labels,comments,createdAt,url"
 PR_DETAIL_FIELDS = (
     "number,title,body,additions,deletions,changedFiles,baseRefName,headRefName,"
     "isDraft,reviewDecision,statusCheckRollup,comments,url,state,"
-    "closingIssuesReferences"
+    "closingIssuesReferences,author,assignees,createdAt,reviewRequests,latestReviews"
 )
-ISSUE_DETAIL_FIELDS_PLAIN = "number,title,body,state,labels,comments,url"
+ISSUE_DETAIL_FIELDS_PLAIN = (
+    "number,title,body,state,labels,comments,url,author,assignees,createdAt"
+)
 ISSUE_DETAIL_FIELDS = (
     f"{ISSUE_DETAIL_FIELDS_PLAIN},parent,subIssues,closedByPullRequestsReferences"
 )
@@ -104,6 +106,51 @@ def review_badge(decision: str | None) -> tuple[str, str] | None:
         "CHANGES_REQUESTED": ("CHANGES", "red"),
         "REVIEW_REQUIRED": ("REVIEW", "dim"),
     }.get(decision or "")
+
+
+DRAFT = (" DRAFT ", "bold black on yellow")
+REVIEW_STATES = {
+    "APPROVED": ("✓", "green"),
+    "CHANGES_REQUESTED": ("✗ 変更依頼", "red"),
+    "COMMENTED": ("コメント", "dim"),
+    "DISMISSED": ("取り消し", "dim"),
+}
+
+
+def user_name(user: dict | None) -> str:
+    """@login。レビュー依頼先が team のときは slug か name。"""
+    user = user or {}
+    name = user.get("login") or user.get("slug") or user.get("name")
+    return "@" + clean(name).removeprefix("app/") if name else ""
+
+
+def assignee_names(item: dict) -> list[str]:
+    return [name for user in item.get("assignees") or [] if (name := user_name(user))]
+
+
+def people_text(item: dict, kind: str) -> Text:
+    """詳細に出す作成者, 担当者, レビュアー。"""
+    created = iso_date(item.get("createdAt"))
+    text = Text("作成 ", "dim")
+    text.append(f"{user_name(item.get('author')) or '@ghost'} {created}".rstrip(), "not dim")
+    text.append("\n担当 ")
+    text.append(" ".join(assignee_names(item)) or "なし", "not dim")
+    if kind != "pr":
+        return text
+    # 再依頼された人は latestReviews にも残るので, 依頼中を優先する
+    waiting = [name for user in item.get("reviewRequests") or [] if (name := user_name(user))]
+    reviews = [(name, ("待ち", "yellow")) for name in waiting]
+    for review in item.get("latestReviews") or []:
+        name = user_name(review.get("author"))
+        state = REVIEW_STATES.get(review.get("state"))
+        if name and state and name not in waiting:
+            reviews.append((name, state))
+    if reviews:
+        text.append("\nレビュー")
+        for name, (label, style) in reviews:
+            text.append(f" {name} ", "not dim")
+            text.append(label, style if style == "dim" else f"not dim {style}")
+    return text
 
 
 def check_badge(item: dict) -> tuple[str, str] | None:
@@ -527,7 +574,7 @@ def row_text(row: Row, kind: str, data: RepoData) -> Text:
 
     if kind == "pr":
         if item.get("isDraft"):
-            badge("DRAFT", "dim")
+            badge(*DRAFT)
         for found in (review_badge(item.get("reviewDecision")), check_badge(item)):
             if found:
                 badge(*found)
@@ -545,6 +592,13 @@ def row_text(row: Row, kind: str, data: RepoData) -> Text:
             badge("PR", "cyan")
     if created := iso_date(item.get("createdAt")):
         badge(created, "dim")
+    assignees = assignee_names(item)
+    if kind == "pr" and (author := user_name(item.get("author"))):
+        badge(author, "dim")
+        # 自分で担当している PR に同じ名前を 2 回出さない
+        assignees = [name for name in assignees if name != author]
+    if assignees:
+        badge("担当 " + " ".join(assignees), "dim")
 
     title = indent + ("  " if row.depth else "") + clean(item.get("title")).replace("\n", " ")
     text = Text.assemble(head, "\n", title)
@@ -935,7 +989,8 @@ class RepoHub(App[None]):
         meta = Text(clean(item.get("state")).lower())
         if kind == "pr":
             if item.get("isDraft"):
-                meta.append(" DRAFT", "dim")
+                meta.append(" ")
+                meta.append(*DRAFT)
             for found in (review_badge(item.get("reviewDecision")), check_badge(item)):
                 if found:
                     meta.append(" ")
@@ -948,7 +1003,7 @@ class RepoHub(App[None]):
         else:
             for label in item.get("labels") or []:
                 meta.append(f" [{clean(label.get('name'))}]", "cyan")
-        widgets: list = [Static(meta)]
+        widgets: list = [Static(Text("\n").join([meta, people_text(item, kind)]))]
 
         def section(title: str, lines: list[Text]) -> None:
             if lines:
