@@ -3,8 +3,9 @@ package.json
 package-lock.json
 bun.lock
 
-# statusline plugin の package.json は手動管理
+# 自作 plugin の package.json は手動管理
 !plugins/statusline/package.json
+!plugins/kwsk-board/package.json
 
 # V1 用の TUI 登録。V2 は cli.json の plugins を使う
 tui.jsonc

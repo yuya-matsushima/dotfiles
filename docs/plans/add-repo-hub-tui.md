@@ -47,7 +47,7 @@ Herdr 廃止 (PR #414) で消えた自作 mod `repo-hub` を, Rex の右ペイ�
 - PR / Issues の 2 タブ。行には番号, タイトル, PR は draft / review / checks の状態, stack 位置, sub-issue は進捗 (完了数/全体)。
 - closed の sub-issue は薄く表示する。
 - 詳細: 番号 + タイトル, 状態, 紐づく issue / PR, stack の全段, sub-issue, 本文 (Markdown), コメント (Markdown)。
-- キー: `j`/`k`・矢印で移動, `enter` で詳細, `escape` / `h` で一覧へ, `backspace` で 1 つ前へ, `tab` でタブ切り替え, `o` でブラウザ, `r` で再取得, `q` で終了。
+- キー: `j`/`k`・矢印で移動, `enter` で詳細, `escape` で一覧へ, `backspace` で 1 つ前へ, `tab` でタブ切り替え, `o` でブラウザ, `r` で再取得, `q` で終了。
 - マウス: クリックは詳細, 番号の `cmd` + クリックはブラウザ。本文中の `#123` も同じ。それ以外のリンクはブラウザで開く。
 - 読み込み中, 0 件, git 外, GitHub 以外, gh 未認証をそれぞれ画面に表示し, traceback を出さない。
 - タイトル等の外部由来の文字列を Textual の markup として解釈させない。

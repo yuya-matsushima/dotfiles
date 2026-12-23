@@ -680,7 +680,7 @@ class RepoHub(App[None]):
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
-        Binding("escape,h", "close_detail", "List"),
+        Binding("escape", "close_detail", "List"),
         Binding("backspace", "back", "Back"),
         Binding("tab,shift+tab", "switch_tab", "Tab", priority=True),
         Binding("j", "move(1)", "Down"),

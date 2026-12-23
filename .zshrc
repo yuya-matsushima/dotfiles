@@ -274,6 +274,13 @@ fi
 [ -f $HOME/.zsh/mise_completion.zsh ] && source $HOME/.zsh/mise_completion.zsh
 which less > /dev/null && source $HOME/.zsh/config/less.zsh
 
+# kwsk-board が進捗を作るモデル。会話の内容は, 選んだサービスに送られる
+# マシンごとに変えるときは ~/.zshrc_local で上書きする
+export KWSK_BOARD_MODEL=claude/sonnet
+# export KWSK_BOARD_MODEL=claude/haiku
+# export KWSK_BOARD_MODEL=codex/gpt-6.2-sol
+# export KWSK_BOARD_MODEL=opencode/opencode-go/gpt-6-luna  # 例外的に使う
+
 [ -f $HOME/.zshrc_local ] && source $HOME/.zshrc_local
 
 # start tmux via tmx for Alacritty, Ghostty and Foot
