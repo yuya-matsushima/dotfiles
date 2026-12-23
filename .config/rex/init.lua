@@ -53,6 +53,35 @@ rex.action({
   end,
 })
 
+-- repo-hub の左側が占める割合。repo-hub の幅は 1 - この値 (40%)
+local REPO_HUB_LEFT = 0.6
+
+-- Rex の Autobalance splits がオンだと, 開いた直後にアプリが均等割りへ直す。
+-- それを待ってから幅を指定し直す (後から動かした境界線は均等割りの対象外になる)。
+local function keep_repo_hub_width(window_id, left_id, right_id)
+  for _ = 1, 20 do
+    rex.exec({ "sleep", "0.05" }) -- action の中では rex.sleep が使えない
+    local view = rex.session.view({})
+    for _, window in ipairs(view and view.windows or {}) do
+      for _, layer in ipairs(window.window_id == window_id and window.layers or {}) do
+        local split = layer.kind == "tiled" and layer.layout and layer.layout.split
+        if split and math.abs(split.ratio - REPO_HUB_LEFT) > 0.001 then
+          local _, err = rex.session.resize_pane({
+            direction = "horizontal",
+            before_block_id = left_id,
+            after_block_id = right_id,
+            ratio = REPO_HUB_LEFT,
+          })
+          if err then
+            error(err, 0)
+          end
+          return
+        end
+      end
+    end
+  end
+end
+
 -- 今のリポジトリの PR / Issue を右ペインで開閉する (.zsh/bin/repo-hub)
 rex.action({
   name = "repo_hub_toggle",
@@ -65,7 +94,7 @@ rex.action({
     end
 
     -- label はタブ間で重複するので, 表示中の window だけを調べる
-    local anchor_id
+    local anchor_id, left_id
     for _, window in ipairs(view.windows) do
       if window.window_id == view.active_window_id then
         for _, layer in ipairs(window.layers) do
@@ -82,6 +111,7 @@ rex.action({
           -- タブ全体の右端に列を足すため, タイル層の最上位の split を分割する
           if layer.kind == "tiled" and layer.layout then
             anchor_id = layer.layout.split and layer.layout.split.split_id or layer.layout.block_id
+            left_id = layer.blocks[1].block_id
           end
         end
       end
@@ -89,12 +119,11 @@ rex.action({
 
     -- $HOME はペインを実行する host で展開する (このファイルは手元の Mac で動くことがある)
     local command = { "sh", "-c", 'exec uv run --script "$HOME/.zsh/bin/repo-hub/repo_hub.py"' }
-    local _, split_err = rex.session.new_split({
+    local created, split_err = rex.session.new_split({
       anchor_id = anchor_id,
       direction = "horizontal",
       side = "after",
-      -- ratio は左側 (before) の割合
-      ratio = 0.67,
+      ratio = REPO_HUB_LEFT,
       focus = true,
       layout = rex.layout.block({
         flavor = "com.superlogical.terminal.shell",
@@ -105,6 +134,9 @@ rex.action({
     })
     if split_err then
       error(split_err, 0)
+    end
+    if left_id then
+      keep_repo_hub_width(view.active_window_id, left_id, created.block_ids[1])
     end
   end,
 })
