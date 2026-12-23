@@ -205,6 +205,8 @@ class CodexTest(TempCase):
             ("三を返して | r", held, ["one"]),
             ("⠋ 三を返して | r", held, ["one"]),
             ("⠧ Run the shell com... | r", held, ["two"]),
+            ("[ ! ] Action Required | 三を返して | r", held, ["one"]),
+            ("[ . ] Action Required | Run the shell com... | r", held, ["two"]),
             ("三を返して | r", ["two"], []),  # 開いていない会話
             ("同じ名前 | r", held, []),
             ("... | r", held, []),

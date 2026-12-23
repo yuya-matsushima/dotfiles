@@ -346,11 +346,15 @@ def is_titled(pane_title: str, names: Iterable[object]) -> bool:
     if not bar:
         return False  # 入力前はプロジェクト名しか出ない
     shown = " ".join(re.sub(r"^[\u2800-\u28ff]\s+", "", shown.strip()).split())
+    # 承認待ちでは「[ ! ] Action Required | 会話名 | プロジェクト」のように前に付くので, 区切りの後ろも比べる
+    parts = shown.split(" | ")
+    tails = [" | ".join(parts[i:]) for i in range(len(parts))]
     for name in names:
         full = " ".join(clean(name).split())
-        cut = shown.removesuffix("...")
-        if full and (shown == full or (cut and cut != shown and full.startswith(cut))):
-            return True
+        for tail in tails:
+            cut = tail.removesuffix("...")
+            if full and (tail == full or (cut and cut != tail and full.startswith(cut))):
+                return True
     return False
 
 
