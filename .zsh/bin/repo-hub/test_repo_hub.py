@@ -5,6 +5,7 @@
 """repo_hub.py のテスト。実行: uv run --script test_repo_hub.py"""
 
 import asyncio
+import base64
 import json
 import os
 import sys
@@ -178,6 +179,10 @@ class SmallTest(unittest.TestCase):
         }.items():
             with self.subTest(href=href):
                 self.assertEqual(hub.file_url(href, REPO), expected)
+        self.assertEqual(hub.file_url("../b.md", REPO, "v1", "docs/x"), f"https://github.com/{REPO}/blob/v1/docs/b.md")
+        self.assertEqual(hub.file_url("/b.md", REPO, "v1", "docs/x"), f"https://github.com/{REPO}/blob/v1/b.md")
+        self.assertEqual(hub.parse_file(f"{blob}/a%20b/%E7%AE%A1.md#L3"), (REPO, "HEAD", "a b/管.md"))
+        self.assertIsNone(hub.parse_file(url(1)))
         html = hub.markdown_parser(REPO).render("[a](./knowledge/管理.md)")
         self.assertIn(f'href="{blob}/knowledge/%E7%AE%A1%E7%90%86.md"', html)
 
@@ -214,6 +219,7 @@ class Fake:
         self.detail = detail or {}
         self.by_url = any(key.startswith("https://") for key in self.detail)
         self.fail = fail or {}
+        self.files = {}  # "パス?ref=..." -> bytes か contents API の応答
         self.calls = []
         self.opened = []
 
@@ -233,6 +239,14 @@ class Fake:
             return (0, json.dumps(self.prs), "")
         if key == "gh issue list":
             return (0, json.dumps(self.issues), "")
+        if args[:2] == ["gh", "api"] and "/contents/" in args[2]:
+            found = self.files.get(args[2].split("/contents/")[1])
+            if found is None:
+                return (1, "", "gh: Not Found (HTTP 404)")
+            if isinstance(found, bytes):
+                encoded = base64.encodebytes(found).decode()
+                found = {"type": "file", "encoding": "base64", "content": encoded}
+            return (0, json.dumps(found), "")
         if args[:2] == ["gh", "api"]:
             return (0, json.dumps(self.stacks), "") if self.stacks else (1, "", "HTTP 404")
         if args[2] == "view":
@@ -512,6 +526,64 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.settle(app, pilot)
             self.assertIsNone(app.current)
             self.assertEqual(app.kind, "issues")
+
+    async def test_file_links_open_inside(self):
+        fake = Fake(
+            prs=[pr(1)],
+            detail={"body": "[f](docs/管理.md)", "state": "OPEN", "comments": []},
+        )
+        fake.files = {
+            "docs/%E7%AE%A1%E7%90%86.md?ref=HEAD": "---\nid: 1\n---\n[s](./run.sh)\n".encode(),
+            "docs/run.sh?ref=HEAD": b"echo hi\n" * 3 + b"\x1b[31m",
+            "docs/a.png?ref=HEAD": b"\x89PNG\xff",
+            "docs/big?ref=HEAD": {"type": "file", "encoding": "none", "content": ""},
+            "docs?ref=HEAD": [
+                {"type": "file", "name": "run.sh", "path": "docs/run.sh"},
+                {"type": "dir", "name": "sub", "path": "docs/sub"},
+            ],
+        }
+        blob = f"https://github.com/{REPO}/blob/HEAD"
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(60, 30)) as pilot:
+            async def show(link):
+                app.open_ref(link)
+                await self.settle(app, pilot)
+                return self.text(app)
+
+            await self.settle(app, pilot)
+            await pilot.press("enter")
+            await self.settle(app, pilot)
+            block = app.query_one(Markdown).query("MarkdownBlock").first()
+            await pilot.click(block, offset=(0, 0))
+            await self.settle(app, pilot)
+            self.assertEqual(app.current[1], "file")
+            self.assertIn("docs/管理.md", self.text(app))
+            fence, link = list(app.query_one(Markdown).children)[:2]
+            self.assertEqual(type(fence).__name__, "MarkdownFence")
+
+            await pilot.click(link, offset=(0, 0))  # ファイルの場所から辿る相対リンク
+            await self.settle(app, pilot)
+            self.assertEqual(app.current[0]["path"], "docs/run.sh")
+            self.assertIn("← 管理.md", str(app.query_one("#back").content))
+            code = list(app.query("#detail > Static"))[-1].content
+            self.assertEqual(code.lexer.name, "Bash")
+            self.assertNotIn("\x1b", code.code)
+
+            self.assertEqual(fake.opened, [])
+            await pilot.press("o")
+            await self.settle(app, pilot)
+            self.assertEqual(fake.opened, [f"{blob}/docs/run.sh"])
+
+            await pilot.press("backspace", "backspace")
+            await self.settle(app, pilot)
+            self.assertEqual(app.current[1], "pr")
+
+            self.assertIn("sub/\nrun.sh", await show(f"{blob}/docs"))
+            self.assertIn("テキストではない", await show(f"{blob}/docs/a.png"))
+            self.assertIn("表示できません", await show(f"{blob}/docs/big"))
+            self.assertIn("ありません", await show(f"{blob}/none.md"))
+            await pilot.press("escape")
+            self.assertTrue(app.query_one("#list").display)
 
     async def test_back_to_list(self):
         fake = Fake(

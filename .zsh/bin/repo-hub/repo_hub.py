@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import base64
 import json
 import os
 import posixpath
@@ -16,11 +17,12 @@ import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from rich.style import Style
+from rich.syntax import Syntax
 from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
@@ -34,6 +36,7 @@ from textual.widgets._markdown import MarkdownBlock
 PR_LIMIT = 30
 ISSUE_LIMIT = 50
 COMMENT_LIMIT = 30
+FILE_LINE_LIMIT = 3000
 
 PR_FIELDS = (
     "number,title,state,author,isDraft,reviewDecision,statusCheckRollup,"
@@ -250,10 +253,19 @@ def split_refs(text: str, repo: str) -> list[tuple[str, str | None]]:
     return [part for part in parts if part[0]]
 
 
-def file_url(href: str, repo: str) -> str:
+def parse_file(url: str) -> tuple[str, str, str] | None:
+    """GitHub のファイル / フォルダの URL を (repo, ref, パス) にする。それ以外は None。"""
+    m = re.match(
+        r"https://github\.com/([\w.-]+/[\w.-]+)/(?:blob|tree)/([^/?#]+)/([^?#]+)", url, re.A
+    )
+    return (m[1], unquote(m[2]), unquote(m[3]).rstrip("/")) if m else None
+
+
+def file_url(href: str, repo: str, ref: str = "HEAD", base: str = "") -> str:
     """repo 内のファイルへの相対リンクを GitHub の URL にする。それ以外はそのまま返す。
 
-    issue / PR の本文には基準になる場所がないので, repo の直下から辿る。
+    base はリンクが書かれたファイルのフォルダ。issue / PR の本文には基準になる
+    場所がないので, repo の直下から辿る。
     """
     try:
         parts = urlsplit(href)
@@ -262,13 +274,14 @@ def file_url(href: str, repo: str) -> str:
     if parts.scheme or parts.netloc or not parts.path:
         return href
     # 先頭に / を付けて正規化すると, ../ で repo の外に出ない
-    path = posixpath.normpath("/" + parts.path.lstrip("/"))
+    folder = "" if parts.path.startswith("/") else quote(base)
+    path = posixpath.normpath(posixpath.join("/", folder, parts.path.lstrip("/")))
     query = f"?{parts.query}" if parts.query else ""
     fragment = f"#{parts.fragment}" if parts.fragment else ""
-    return f"https://github.com/{repo}/blob/HEAD{path.rstrip('/')}{query}{fragment}"
+    return f"https://github.com/{repo}/blob/{quote(ref)}{path.rstrip('/')}{query}{fragment}"
 
 
-def markdown_parser(repo: str) -> MarkdownIt:
+def markdown_parser(repo: str, ref: str = "HEAD", base: str = "") -> MarkdownIt:
     """#12 と相対リンクを GitHub へのリンクにする Markdown パーサー。
 
     コードと既存のリンクの中の #12 は変えない。
@@ -283,7 +296,9 @@ def markdown_parser(repo: str) -> MarkdownIt:
             for token in block.children or []:
                 in_link += token.nesting if token.type in ("link_open", "link_close") else 0
                 if token.type == "link_open":
-                    token.attrs["href"] = file_url(str(token.attrs.get("href") or ""), repo)
+                    token.attrs["href"] = file_url(
+                        str(token.attrs.get("href") or ""), repo, ref, base
+                    )
                 if token.type != "text" or in_link:
                     children.append(token)
                     continue
@@ -489,7 +504,9 @@ MarkdownBlock._token_to_content = _content_with_links
 
 
 def item_ref(item: dict, repo: str) -> str:
-    """別 repo の sub-issue は repo 名を付けて区別する。"""
+    """別 repo の sub-issue は repo 名を付けて区別する。ファイルはファイル名。"""
+    if "path" in item:
+        return clean(posixpath.basename(item["path"]))
     m = re.match(r"https://github\.com/([^/]+/[^/]+)/", item.get("url") or "")
     prefix = m[1] if m and m[1].lower() != repo.lower() else ""
     return f"{prefix}#{item['number']}"
@@ -745,7 +762,14 @@ class RepoHub(App[None]):
         self.load_detail(item, kind, scroll)
 
     def open_ref(self, url: str) -> None:
-        """詳細の中の issue / PR を, 戻れるように今の詳細を積んで開く。"""
+        """詳細の中の issue / PR / ファイルを, 戻れるように今の詳細を積んで開く。"""
+        if file := parse_file(url):
+            if self.current:
+                if self.current[0]["url"] == url:
+                    return
+                self.history.append((*self.current, self.query_one("#detail").scroll_y))
+            self.open_detail({"url": url, "path": file[2]}, "file")
+            return
         ref = parse_ref(url)
         if not ref:
             self.open_url(url)
@@ -781,8 +805,30 @@ class RepoHub(App[None]):
     def load_detail(self, item: dict, kind: str, scroll: float = 0) -> None:
         self.run_worker(self.show_detail(item, kind, scroll), group="detail", exclusive=True)
 
+    async def fetch_file(self, url: str, root: str) -> dict:
+        repo, ref, path = parse_file(url)
+        api = f"repos/{repo}/contents/{quote(path)}?ref={quote(ref, safe='')}"
+        code, out, err = await self.run_cmd(["gh", "api", api], root)
+        if code != 0:
+            if "HTTP 404" in err:
+                where = "既定ブランチ" if ref == "HEAD" else clean(ref)
+                raise LoadError(f"{where}にこのファイルはありません。o でブラウザを開きます。")
+            raise gh_error(err, "gh api failed")
+        found = parse_json(out)
+        if isinstance(found, list):  # フォルダ
+            return {"entries": found}
+        # 1 MB を超えると encoding が none になり, 中身は返らない
+        if found.get("type") != "file" or found.get("encoding") != "base64":
+            raise LoadError("ここでは表示できません。o でブラウザを開きます。")
+        try:
+            return {"content": base64.b64decode(found["content"]).decode()}
+        except ValueError:
+            raise LoadError("テキストではないため表示できません。o でブラウザを開きます。") from None
+
     async def fetch_detail(self, url: str, kind: str) -> dict:
         root = self.data.root if self.data else self.cwd
+        if kind == "file":
+            return await self.fetch_file(url, root)
 
         async def view(command: str, fields: str) -> Result:
             return await self.run_cmd(["gh", command, "view", url, "--json", fields], root)
@@ -831,12 +877,51 @@ class RepoHub(App[None]):
             box = self.query_one("#detail", VerticalScroll)
             # link() に直接 append するとタイトルまでリンクになる
             head = Text()
-            head.append_text(link(item_ref(item, data.repo if data else ""), item["url"]))
+            label = clean(item.get("path")) or item_ref(item, data.repo if data else "")
+            head.append_text(link(label, item["url"]))
             head.append(" " + clean(item.get("title")).replace("\n", " "), Style(bold=True))
             await box.remove_children()
             await box.mount_all([Linked(head), *widgets])
 
+    def file_widgets(self, item: dict) -> list:
+        repo, ref, path = parse_file(item["url"])
+        if "entries" in item:
+            lines = []
+            for entry in sorted(item["entries"], key=lambda e: (e["type"] != "dir", e["name"])):
+                target = file_url("/" + quote(entry["path"]), repo, ref)
+                name = clean(entry["name"]) + ("/" if entry["type"] == "dir" else "")
+                lines.append(link(name, target, inside=True))
+            return [Linked(Text("\n").join(lines))]
+
+        lines = clean(item["content"]).splitlines()
+        text = "\n".join(lines[:FILE_LINE_LIMIT])
+        widgets: list = []
+        if path.lower().endswith((".md", ".markdown", ".mdx")):
+            # frontmatter は見出しと誤解釈されるので, コードとして見せる
+            text = re.sub(r"\A---\n(.*?)\n---(?:\n|\Z)", r"```yaml\n\1\n```\n", text, flags=re.S)
+            base = posixpath.dirname(path)
+            widgets.append(
+                Markdown(
+                    text,
+                    open_links=False,
+                    parser_factory=lambda: markdown_parser(repo, ref, base),
+                )
+            )
+        else:
+            lexer = Syntax.guess_lexer(path, text)
+            widgets.append(
+                Static(
+                    Syntax(text, lexer, line_numbers=True, word_wrap=True, background_color="default")
+                )
+            )
+        if len(lines) > FILE_LINE_LIMIT:
+            note = f"残り {len(lines) - FILE_LINE_LIMIT} 行は省略。o でブラウザを開きます。"
+            widgets.append(Static(Text(note, "dim")))
+        return widgets
+
     def detail_widgets(self, item: dict, kind: str) -> list:
+        if kind == "file":
+            return self.file_widgets(item)
         data = self.data
         if not data:
             return []
