@@ -489,7 +489,8 @@ class Block(Vertical):
         head = self.query_one(FoldTitle)
         head.can_focus = bool(keys)
         mark = f"{fold_mark(keys <= opened)} " if keys else ""
-        head.update(Text().append(mark, "cyan").append(self.title, "bold"))
+        # 行の三角 (水色) とは役割が違うので, 見出しの文字と同じ色にする
+        head.update(Text(mark + self.title, "bold"))
 
     def toggle_all(self) -> None:
         """1 つでも閉じていれば全部開き, 全部開いていれば閉じる。"""
