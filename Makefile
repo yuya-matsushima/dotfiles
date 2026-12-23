@@ -97,17 +97,6 @@ omarchy_plugins: ## Install/enable Omarchy shell plugins
 omarchy_hex: ## Install Hex voice dictation and select it as the dictation backend
 	sh ./bin/omarchy/hex.sh
 
-.PHONY: herdr_slack_notify
-herdr_slack_notify: ## Install and start Herdr -> Slack notifier (systemd user service)
-	systemctl --user daemon-reload
-	systemctl --user enable herdr-slack-notify.service
-	systemctl --user restart herdr-slack-notify.service
-
-.PHONY: herdr_slack_notify_uninstall
-herdr_slack_notify_uninstall: ## Disable Herdr -> Slack notifier (systemd user service)
-	systemctl --user disable --now herdr-slack-notify.service || true
-	systemctl --user daemon-reload
-
 .PHONY: omarchy_rex
 omarchy_rex: ## Install Rex and enable its personal server for remote SSH use
 	sh ./bin/omarchy/rex.sh
