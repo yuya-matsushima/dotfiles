@@ -409,7 +409,7 @@ class KwskBoard(App[None]):
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
-        Binding("escape,h,backspace", "close_detail", "List"),
+        Binding("escape,backspace", "close_detail", "List"),
         Binding("l", "open", "Detail"),
         Binding("j", "move(1)", "Down"),
         Binding("k", "move(-1)", "Up"),

@@ -417,6 +417,8 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertIn("題b[/b]", shown(app, "#head"))
             self.assertIn("指示[x]", shown(app, "#turns"))
+            await pilot.press("h")  # 移動のつもりで押しても閉じない
+            self.assertEqual(app.current, "b")
             await pilot.press("escape")
             self.assertTrue(app.query_one("#list", ListView).display)
             self.assertEqual(app.selected_block(), "b")

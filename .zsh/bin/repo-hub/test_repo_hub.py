@@ -445,7 +445,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(app.query_one("#list").display)
 
             # 辿った先からでも一覧へ直接戻り, 履歴は残らない
-            for key in ("escape", "h", None):
+            for key in ("escape", None):
                 with self.subTest(key=key):
                     app.open_ref(url(10))
                     await self.settle(app, pilot)
@@ -547,14 +547,14 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.settle(app, pilot)
             self.assertEqual(app.kind, "pr")
 
-            # 詳細の h はタブを変えず一覧に戻る
+            # 詳細では h / l や左右の矢印を押しても, 閉じずタブも変わらない
             await pilot.press("l")
             await self.settle(app, pilot)
             await pilot.press("enter")
             await self.settle(app, pilot)
             await pilot.press("l", "right", "left", "h")
             await self.settle(app, pilot)
-            self.assertIsNone(app.current)
+            self.assertIsNotNone(app.current)
             self.assertEqual(app.kind, "issues")
 
     async def test_file_links_open_inside(self):
@@ -625,7 +625,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.settle(app, pilot)
             await pilot.press("j")
             self.assertFalse(app.query_one("#back").display)
-            for key in ("escape", "h", "backspace", None):
+            for key in ("escape", "backspace", None):
                 with self.subTest(key=key):
                     await pilot.press("enter")
                     await self.settle(app, pilot)
