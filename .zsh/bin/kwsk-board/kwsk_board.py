@@ -423,6 +423,7 @@ class KwskBoard(App[None]):
         self.updater = updater
         self.agents: list[Agent] = []
         self.current = ""  # 詳細に出しているペイン
+        self.opening = True  # まだエージェントを 1 つも見つけていない
         self.maps: dict[str, Map | None] = {}  # 会話 ID → 進捗
         self.mapping: set[str] = set()  # 進捗を作っている会話
         self.errors: dict[str, tuple[str, str]] = {}  # 会話 ID → (失敗したときの会話の印, 理由)
@@ -470,6 +471,12 @@ class KwskBoard(App[None]):
                 self.agents, error = [], clean(f"読み込みに失敗しました: {e!r}")
             self.refresh_maps()
             await self.show_list(error or "このプロジェクトで動いているエージェントはありません。")
+            if self.opening and self.agents:
+                # 選ぶものがなければ一覧を飛ばす。開いた直後だけで, あとから画面は切り替えない
+                self.opening = False
+                if len(self.agents) == 1 and not self.current:
+                    await self.open_detail(self.agents[0].block_id)
+                    return
             await self.show_detail()
 
     async def show_list(self, empty: str) -> None:
@@ -519,11 +526,14 @@ class KwskBoard(App[None]):
 
     async def on_list_view_selected(self, event: ListView.Selected) -> None:
         if isinstance(event.item, AgentRow):
-            self.current = event.item.block_id
-            self.drawn.pop("detail", None)
-            self.toggle_detail(True)
-            self.query_one("#detail", VerticalScroll).scroll_home(animate=False)
-            await self.show_detail()
+            await self.open_detail(event.item.block_id)
+
+    async def open_detail(self, block_id: str) -> None:
+        self.current = block_id
+        self.drawn.pop("detail", None)
+        self.toggle_detail(True)
+        self.query_one("#detail", VerticalScroll).scroll_home(animate=False)
+        await self.show_detail()
 
     def toggle_detail(self, shown: bool) -> None:
         self.query_one("#list").display = not shown

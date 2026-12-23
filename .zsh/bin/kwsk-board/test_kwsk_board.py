@@ -421,6 +421,33 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(app.query_one("#list", ListView).display)
             self.assertEqual(app.selected_block(), "b")
 
+    async def test_single_agent_opens_detail_only_at_start(self):
+        scanner = FakeScanner()
+        app = pb.KwskBoard(scanner, make_map)
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            self.assertEqual(app.current, "")
+            scanner.found.append(agent("a"))
+            await app.load()
+            await pilot.pause()
+            self.assertEqual(app.current, "a")
+            self.assertIn("題a[/b]", shown(app, "#head"))
+            await pilot.press("escape")
+            await app.load()
+            await pilot.pause()
+            self.assertEqual(app.current, "")  # 一覧に戻ったら, そのまま
+            self.assertTrue(app.query_one("#list", ListView).display)
+
+    async def test_several_agents_start_with_list(self):
+        scanner = FakeScanner(agent("a"), agent("b"))
+        app = pb.KwskBoard(scanner, make_map)
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            scanner.found.pop()
+            await app.load()
+            await pilot.pause()
+            self.assertEqual(app.current, "")  # 途中で 1 つに減っても切り替えない
+
     async def test_closed_pane_returns_to_list(self):
         scanner = FakeScanner(agent("a"))
         app = pb.KwskBoard(scanner, make_map)
