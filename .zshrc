@@ -274,7 +274,7 @@ fi
 [ -f $HOME/.zsh/mise_completion.zsh ] && source $HOME/.zsh/mise_completion.zsh
 which less > /dev/null && source $HOME/.zsh/config/less.zsh
 
-# kwsk-board (Rex の進捗ボード) が「作業の地図」を作るモデル。会話の内容は, 選んだサービスに送られる
+# kwsk-board (Rex の進捗ボード) が「進捗のまとめ」を作るモデル。会話の内容は, 選んだサービスに送られる
 # このマシンだけ変えるときは ~/.zshrc_local で上書きする。ボードを開き直すと反映される
 export KWSK_BOARD_MODEL=claude/sonnet
 # export KWSK_BOARD_MODEL=claude/haiku
