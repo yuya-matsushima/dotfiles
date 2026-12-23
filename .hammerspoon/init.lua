@@ -18,6 +18,18 @@ local toggleApp = function(appName)
 	end
 end
 
+-- Rex は hs.window からウィンドウを取得できないことがあるため、
+-- ウィンドウ移動はせずアプリ単位で開閉する
+local toggleRex = function()
+	local app = application.get("Rex")
+
+	if app ~= nil and app:isFrontmost() then
+		app:hide()
+	else
+		application.launchOrFocus("Rex")
+	end
+end
+
 -- Determine Terminal App (Ghostty or Alacritty)
 local terminalApp = "Alacritty"
 if hs.application.infoForBundleID("com.mitchellh.ghostty") ~= nil then
@@ -25,6 +37,9 @@ if hs.application.infoForBundleID("com.mitchellh.ghostty") ~= nil then
 end
 
 -- US MacBook Pro
+hs.hotkey.bind({ "ctrl" }, "delete", function()
+	toggleRex()
+end)
 hs.hotkey.bind({ "ctrl" }, "=", function()
 	toggleApp(terminalApp)
 end)
