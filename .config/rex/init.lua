@@ -53,6 +53,62 @@ rex.action({
   end,
 })
 
+-- 今のリポジトリの PR / Issue を右ペインで開閉する (.zsh/bin/repo-hub)
+rex.action({
+  name = "repo_hub_toggle",
+  title = "Repo Hub (PR / Issues)",
+  run = function(ctx)
+    local label = "repo-hub"
+    local view, err = rex.session.view({})
+    if not view then
+      error(err, 0)
+    end
+
+    -- label はタブ間で重複するので, 表示中の window だけを調べる
+    local anchor_id
+    for _, window in ipairs(view.windows) do
+      if window.window_id == view.active_window_id then
+        for _, layer in ipairs(window.layers) do
+          for _, block in ipairs(layer.blocks) do
+            if block.label == label then
+              local _, close_err =
+                rex.call("block.close", { session_id = ctx.session_id, block_id = block.block_id })
+              if close_err then
+                error(close_err, 0)
+              end
+              return
+            end
+          end
+          -- タブ全体の右端に列を足すため, タイル層の最上位の split を分割する
+          if layer.kind == "tiled" and layer.layout then
+            anchor_id = layer.layout.split and layer.layout.split.split_id or layer.layout.block_id
+          end
+        end
+      end
+    end
+
+    -- $HOME はペインを実行する host で展開する (このファイルは手元の Mac で動くことがある)
+    local command = { "sh", "-c", 'exec uv run --script "$HOME/.zsh/bin/repo-hub/repo_hub.py"' }
+    local _, split_err = rex.session.new_split({
+      anchor_id = anchor_id,
+      direction = "horizontal",
+      side = "after",
+      -- ratio は左側 (before) の割合
+      ratio = 0.67,
+      focus = true,
+      layout = rex.layout.block({
+        flavor = "com.superlogical.terminal.shell",
+        label = label,
+        -- interactive: lazygit_float と同じく PATH を揃える
+        options = { command = command, cwd = current_cwd(), interactive = true },
+      }),
+    })
+    if split_err then
+      error(split_err, 0)
+    end
+  end,
+})
+
 ---------------------------------------------------------------------------
 -- prefix
 ---------------------------------------------------------------------------
@@ -133,6 +189,7 @@ rex.bind("shift+f2", "session.rename")
 ---------------------------------------------------------------------------
 
 rex.bind(p("g"), "lazygit_float")
+rex.bind(p("i"), "repo_hub_toggle")
 rex.bind(p("shift+/"), "client.key_hints.show") -- ?
 -- vim / tmux に合わせて prefix p は貼り付けにし,
 -- パレットは vim のコマンドラインと同じ : に置く
