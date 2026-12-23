@@ -183,6 +183,39 @@ class CodexTest(TempCase):
         Reader().fill(agent, {1: ["new"]})
         self.assertEqual((agent.session_id, agent.note), ("new", "まだ入力がありません"))
 
+    def test_shared_server_thread_by_title(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute("create table threads (id, cwd, title, name)")
+        db.execute("create table thread_spawn_edges (child_thread_id)")
+        db.executemany(
+            "insert into threads values (?, ?, ?, ?)",
+            [
+                ("one", "/r", "最初の指示", "三を返して"),
+                ("two", "/r", "Run the shell command and explain", None),
+                ("far", "/other", "x", "三を返して"),
+                ("kid", "/r", "x", "三を返して"),
+                ("same1", "/r", "x", "同じ名前"),
+                ("same2", "/r", "x", "同じ名前"),
+            ],
+        )
+        db.execute("insert into thread_spawn_edges values ('kid')")
+        held = ["one", "two", "far", "kid", "same1", "same2"]
+        for title, ids, expected in (
+            ("三を返して | r", held, ["one"]),
+            ("⠋ 三を返して | r", held, ["one"]),
+            ("⠧ Run the shell com... | r", held, ["two"]),
+            ("三を返して | r", ["two"], []),  # 開いていない会話
+            ("同じ名前 | r", held, []),
+            ("... | r", held, []),
+            ("r", held, []),  # 入力前
+            ("", held, []),
+        ):
+            pane = Agent("b", "w", "Codex", 1, cwd="/r", pane_title=title)
+            with self.subTest(title=title):
+                self.assertEqual(agents.codex_by_title(db, pane, ids), expected)
+        db.close()
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "/proc/locks")
     def test_lock_owner(self):
         import fcntl
@@ -261,8 +294,9 @@ class ScanTest(TempCase):
             "c": {"foreground": {"pid": 3, "name": "claude", "cwd": str(other)}},
             "d": {"foreground": {"pid": 4, "name": "zsh", "cwd": str(repo)}},
             "e": {"foreground": {"pid": 5, "name": "claude", "cwd": str(repo)}},
+            "f": {"foreground": {"pid": 6, "name": "claude", "cwd": str(repo)}},
         }
-        windows = {"a": "w2", "e": "w1"}
+        windows = {"a": "w2", "e": "w1", "f": "w3"}
         blocks = [
             {"block_id": k, "window_id": windows.get(k, "w1"), "host_id": "far" if k == "e" else "h"}
             for k in [*procs, "me"]
@@ -270,17 +304,45 @@ class ScanTest(TempCase):
 
         def rex(*args):
             if args[0] == "ls":
-                return {"sessions": [{"session_id": "s"}]}
+                return {"sessions": [{"session_id": "s"}, {"session_id": "s2"}]}
             if args[1] == "list":
-                return {"blocks": blocks}
-            return procs[args[3]] if args[4] == "process" else {"records": []}
+                return {"blocks": [b for b in blocks if (b["block_id"] == "f") == (args[3] == "s2")]}
+            options = dict(zip(args[2:6:2], args[3:7:2]))
+            block, method = options["-b"], args[-1]
+            # 本物と同じく, 別セッションのペインは -s がないと見つからない
+            if block == "f" and options.get("-s") != "f":
+                raise agents.RexError("not found")
+            return procs[block] if method == "process" else {"records": []}
 
         with mock.patch.object(agents, "rex", rex), mock.patch.object(Reader, "fill"):
             scanner = agents.Scanner(str(repo), "me")
             found = scanner.scan()
         self.assertEqual(scanner.name, "repo")
-        self.assertEqual([(a.block_id, a.kind, a.here) for a in found], [("b", "OpenCode", True), ("a", "Claude", False)])
+        self.assertEqual([(a.block_id, a.kind, a.here) for a in found], [("b", "OpenCode", True), ("a", "Claude", False), ("f", "Claude", False)])
         self.assertEqual(pb.tree_tag(found[1], scanner.root), " [tree]")
+
+
+class WrapTest(unittest.TestCase):
+    def lines(self, text, width):
+        cuts = [0, *pb.wrap_offsets(text, width), len(text)]
+        rows = [text[a:b] for a, b in zip(cuts, cuts[1:])]
+        self.assertEqual("".join(rows), text)
+        for row in rows:
+            self.assertLessEqual(pb.cell_len(row.rstrip()), width, row)
+        return rows
+
+    def test_japanese_fills_the_line(self):
+        rows = self.lines("現在進めている pr の内容、コメントを確認し作業を引き継いでください", 30)
+        self.assertEqual(rows[0], "現在進めている pr の内容、コメ")
+
+    def test_words_and_punctuation(self):
+        self.assertEqual(self.lines("hello world again", 11), ["hello world ", "again"])
+        self.assertEqual(self.lines("あいう、え", 6), ["あい", "う、え"])
+        self.assertEqual(self.lines("あい「うえ」", 6), ["あい", "「う", "え」"])
+        self.assertEqual(self.lines("a" * 25, 10), ["a" * 10, "a" * 10, "a" * 5])
+        self.assertEqual(self.lines("", 10), [""])
+        for width in range(4, 40):
+            self.lines("  → 検証用に（`rex block call`）を https://example.com/a/b/c で、確認。。。「」 ", width)
 
 
 class FakeScanner:

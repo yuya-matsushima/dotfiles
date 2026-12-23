@@ -103,6 +103,7 @@ class Agent:
     session_id: str = ""
     talk: Talk = field(default_factory=Talk)
     note: str = ""  # 会話を読めない理由
+    pane_title: str = ""  # 端末のタイトル (Codex の会話の特定に使う)
 
 
 # ---------------------------------------------------------------------------
@@ -339,6 +340,40 @@ def codex_threads() -> dict[int, list[str]]:
     return result
 
 
+def is_titled(pane_title: str, names: Iterable[object]) -> bool:
+    """Codex が付けた端末のタイトル「⠋ 会話名 | プロジェクト」が, この会話のものか。"""
+    shown, bar, _ = pane_title.rpartition(" | ")
+    if not bar:
+        return False  # 入力前はプロジェクト名しか出ない
+    shown = " ".join(re.sub(r"^[\u2800-\u28ff]\s+", "", shown.strip()).split())
+    for name in names:
+        full = " ".join(clean(name).split())
+        cut = shown.removesuffix("...")
+        if full and (shown == full or (cut and cut != shown and full.startswith(cut))):
+            return True
+    return False
+
+
+def codex_by_title(db: sqlite3.Connection, agent: Agent, ids: list[str]) -> list[str]:
+    """共有の app-server が会話を持つ場合の特定。1 つに決まらなければ空 (取り違えるよりよい)。"""
+    if not ids or not agent.pane_title or not agent.cwd:
+        return []
+    marks = ",".join("?" * len(ids))
+    rows = db.execute(
+        f"select id, cwd, title, name from threads where id in ({marks})"
+        f" and id not in (select child_thread_id from thread_spawn_edges)",
+        ids,
+    )
+    cwd = os.path.realpath(agent.cwd)
+    found = [
+        row["id"]
+        for row in rows
+        if os.path.realpath(row["cwd"]) == cwd
+        and is_titled(agent.pane_title, (row["name"], row["title"]))
+    ]
+    return found if len(found) == 1 else []
+
+
 class Reader:
     """会話の読み取り。ログの読み取り位置を持ち越すため, ボードの間ずっと使い回す。"""
 
@@ -370,12 +405,14 @@ class Reader:
         agent.talk.title = title
 
     def fill_codex(self, agent: Agent, threads: dict[int, list[str]]) -> None:
-        ids = threads.get(agent.pid)
-        if not ids:
-            agent.note = "会話を特定できません"
-            return
         with_db = read_db(CODEX_DIR / "state_5.sqlite")
         try:
+            ids = threads.get(agent.pid) or codex_by_title(
+                with_db, agent, [i for held in threads.values() for i in held]
+            )
+            if not ids:
+                agent.note = "会話を特定できません"
+                return
             marks = ",".join("?" * len(ids))
             # subagent の会話も同じプロセスがロックを持つ
             kids = {
@@ -585,13 +622,18 @@ def pick_status(records: Iterable[dict], pid: int) -> tuple[str, str, str]:
 def inspect_block(block: dict) -> Agent | None:
     """ペインの前面で動いているエージェント。いなければ None。"""
     block_id = block["block_id"]
+
+    def call(method: str) -> dict:
+        # -s がないと, ほかのセッションのペインは見つからない (ブロック ID でも指定できる)
+        return rex("block", "call", "-s", block_id, "-b", block_id, method)
+
     try:
-        process = rex("block", "call", "-b", block_id, "process")
+        process = call("process")
         front = process.get("foreground") or {}
         pid = front.get("pid")
         if not pid:
             return None
-        records = rex("block", "call", "-b", block_id, "program_status").get("records") or []
+        records = call("program_status").get("records") or []
     except RexError:
         return None  # 一覧を取ったあとに閉じられた / ターミナルではない
     app, state, message = pick_status(records, pid)
@@ -600,7 +642,13 @@ def inspect_block(block: dict) -> Agent | None:
         return None
     # Codex は自分の cwd を読ませないので, 起動元のシェルで補う
     cwd = front.get("cwd") or (process.get("child") or {}).get("cwd") or ""
-    return Agent(block_id, block.get("window_id") or "", kind, pid, state, message, cwd)
+    agent = Agent(block_id, block.get("window_id") or "", kind, pid, state, message, cwd)
+    if kind == "Codex":
+        try:
+            agent.pane_title = clean(call("title").get("title"))
+        except RexError:
+            pass
+    return agent
 
 
 class Projects:

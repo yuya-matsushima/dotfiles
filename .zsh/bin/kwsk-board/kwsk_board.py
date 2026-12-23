@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 import time
 from datetime import datetime
@@ -15,9 +16,11 @@ from functools import lru_cache
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import textual.content
 import worklog
 from agents import Agent, RexError, Scanner, Sub, Turn, clean, first_line, rex
 from markdown_it import MarkdownIt
+from rich.cells import cell_len
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -52,6 +55,50 @@ STEP_STATES = {
 }
 # 同時に作る進捗の数
 MAP_WORKERS = 2
+
+
+# ---------------------------------------------------------------------------
+# 折り返し
+# ---------------------------------------------------------------------------
+
+# 行頭に置かない文字と, 行末に置かない文字
+NO_START = "、。，．,.・：；:;？！?!）)」』】〕］］｝}〉》”’ー々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ…"
+NO_END = "（(「『【〔［[｛{〈《“‘"
+WIDE = "\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6"
+# 行を分けない単位: 全角 1 文字か半角の単語に, 前後の約物と後ろの空白を付けたもの
+WRAP_UNIT = re.compile(
+    rf"\s*[{re.escape(NO_END)}]*(?:[{WIDE}]|[^\s{WIDE}{re.escape(NO_END)}]+)?[{re.escape(NO_START)}]*\s*"
+)
+
+
+def wrap_offsets(text: str, width: int, fold: bool = True) -> list[int]:
+    """折り返す位置。日本語は空白がなくても文字の間で折る。
+
+    Textual は空白だけを区切りとみなすので, 空白のない長い文が丸ごと次の行へ送られ,
+    その手前で行が途切れてしまう。
+    """
+    offsets: list[int] = []
+    used = at = 0
+    while at < len(text):
+        end = WRAP_UNIT.match(text, at).end()
+        unit = text[at:end]
+        if used and used + cell_len(unit.rstrip()) > width:
+            offsets.append(at)
+            used = 0
+        if fold and cell_len(unit.rstrip()) > width:  # 長い URL など
+            for index, char in enumerate(unit, at):
+                if used and used + cell_len(char) > width and not char.isspace():
+                    offsets.append(index)
+                    used = 0
+                used += cell_len(char)
+        else:
+            used += cell_len(unit)
+        at = end
+    return offsets
+
+
+# 差し替える口がないので置き換える (textual は版を固定している)
+textual.content.divide_line = wrap_offsets
 
 
 # ---------------------------------------------------------------------------
@@ -599,7 +646,7 @@ class KwskBoard(App[None]):
 
     async def jump(self, block_id: str) -> None:
         try:
-            await asyncio.to_thread(rex, "block", "focus", block_id)
+            await asyncio.to_thread(rex, "block", "focus", "-s", block_id, block_id)
         except RexError as e:
             self.notify(f"ペインへ移動できませんでした: {e}", severity="error", markup=False)
 
