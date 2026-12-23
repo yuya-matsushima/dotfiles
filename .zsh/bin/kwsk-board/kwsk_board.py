@@ -444,7 +444,7 @@ class KwskBoard(App[None]):
         self.mapping: set[str] = set()  # 進捗を作っている会話
         self.errors: dict[str, tuple[str, str]] = {}  # 会話 ID → (失敗したときの会話の印, 理由)
         self.slots = asyncio.Semaphore(MAP_WORKERS)
-        self.toggled: dict[tuple[str, int], bool] = {}  # (会話 ID, 指示の番号) → 手で開閉した結果
+        self.opened: set[tuple[str, int]] = set()  # 開いている指示 (会話 ID, 番号)
         self.drawn: dict[str, object] = {}  # 描いた内容。同じなら描き直さない
         self._list_lock = asyncio.Lock()
 
@@ -607,20 +607,16 @@ class KwskBoard(App[None]):
         if added:
             await box.mount(*added, before=0 if rows else None)
         for row in box.query(TurnRow):
-            row.show(turns[row.number - 1], self.is_open(agent, row.number))
-
-    def is_open(self, agent: Agent, number: int) -> bool:
-        """手で開閉していなければ, 最新の指示だけ開く。"""
-        return self.toggled.get((agent.session_id, number), number == len(agent.talk.turns))
+            row.show(turns[row.number - 1], (agent.session_id, row.number) in self.opened)
 
     def toggle_turn(self, number: int) -> None:
         agent = self.target()
         if agent and number <= len(agent.talk.turns):
-            opened = not self.is_open(agent, number)
-            self.toggled[agent.session_id, number] = opened
+            key = (agent.session_id, number)
+            self.opened ^= {key}
             for row in self.query(TurnRow):
                 if row.number == number:
-                    row.show(agent.talk.turns[number - 1], opened)
+                    row.show(agent.talk.turns[number - 1], key in self.opened)
 
     def map_note(self, agent: Agent, board: Map | None) -> Text:
         if agent.session_id in self.mapping:

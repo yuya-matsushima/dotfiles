@@ -473,26 +473,27 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(60, 60)) as pilot:
             await pilot.pause(0.3)
             self.assertEqual(list(rows()), [3, 2, 1])
-            self.assertEqual(opened(), [3])  # 最新だけ開く
+            self.assertEqual(opened(), [])
             self.assertNotIn("続き1", rows()[1])
             await pilot.click(list(app.query(pb.TurnRow))[2])
-            self.assertEqual(opened(), [3, 1])
+            self.assertEqual(opened(), [1])
             self.assertIn("続き1", rows()[1])
-            # 指示が増えても, 手で開いたものとフォーカスは保つ。最新だけの分は次へ移る
+            # 指示が増えても, 開いたものとフォーカスは保つ
             focused = app.focused
             found.talk.turns.append(Turn(4, "指示4", "返答4"))
             await app.load()
             await pilot.pause()
             self.assertEqual(list(rows()), [4, 3, 2, 1])
-            self.assertEqual(opened(), [4, 1])
+            self.assertEqual(opened(), [1])
             self.assertIs(app.focused, focused)
             await pilot.press("enter")
-            self.assertEqual(opened(), [4])
+            self.assertEqual(opened(), [])
             # 会話が変わったら作り直す
             found.session_id, found.talk = "other", Talk(turns=[Turn(9, "別", "返答9")])
             await app.load()
             await pilot.pause()
-            self.assertEqual(opened(), [1])
+            self.assertEqual(opened(), [])
+            self.assertEqual(list(rows()), [1])
             self.assertIn("別", rows()[1])
 
     async def test_closed_pane_returns_to_list(self):
