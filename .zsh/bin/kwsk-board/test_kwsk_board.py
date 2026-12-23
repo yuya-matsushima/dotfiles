@@ -4,6 +4,7 @@
 # ///
 """進捗ボードのテスト。実行: uv run --script test_kwsk_board.py"""
 
+import asyncio
 import json
 import os
 import sqlite3
@@ -22,6 +23,7 @@ import agents  # noqa: E402
 import kwsk_board as pb  # noqa: E402
 import worklog  # noqa: E402
 from agents import Agent, Reader, Sub, Talk, Turn  # noqa: E402
+from rich.style import Style  # noqa: E402
 from textual.widgets import ListView, Static  # noqa: E402
 
 AT = "2026-12-23T10:00:00.000Z"
@@ -391,6 +393,10 @@ def shown(app, selector):
     return str(app.query_one(selector, Static).content)
 
 
+def rows_of(app, selector):
+    return "\n".join(str(item.content) for item in app.query(f"{selector} FoldRow"))
+
+
 class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         super().setUp()
@@ -425,7 +431,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await pilot.press("enter")
             await pilot.pause()
             self.assertIn("題b[/b]", shown(app, "#head"))
-            self.assertIn("指示[x]", shown(app, "#turns TurnRow"))
+            self.assertIn("指示[x]", rows_of(app, "#turns"))
             self.assertIn("進捗を更新", shown(app, "#keys"))
             await pilot.press("h")  # 移動のつもりで押しても閉じない
             self.assertEqual(app.current, "b")
@@ -460,12 +466,40 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(app.current, "")  # 途中で 1 つに減っても切り替えない
 
+    async def test_blocks_open_and_close_together(self):
+        found = agent("a", talk=Talk(turns=[Turn(1, "指示1", "返答1"), Turn(2, "指示2", "返答2")]))
+        app = pb.KwskBoard(FakeScanner(found), make_map)
+        async with app.run_test(size=(60, 60)) as pilot:
+            await pilot.pause(0.3)
+            steps, turns = app.query_one("#steps"), app.query_one("#turns")
+            self.assertIn("調べる", rows_of(app, "#steps"))
+            self.assertNotIn("分かった", rows_of(app, "#steps"))
+            # 結果のないステップは開閉できない
+            self.assertEqual([item.can_focus for item in steps.query(pb.FoldRow)], [True, False])
+            await pilot.click(steps.query_one(pb.FoldTitle))
+            self.assertIn("→ 分かった", rows_of(app, "#steps"))
+            self.assertNotIn("返答", rows_of(app, "#turns"))  # ほかのブロックには影響しない
+            await pilot.click(steps.query_one(pb.FoldTitle))
+            self.assertNotIn("分かった", rows_of(app, "#steps"))
+            # 一部だけ開いているときは, 残りも開く
+            await pilot.click(list(turns.query(pb.FoldRow))[1])
+            turns.query_one(pb.FoldTitle).focus()
+            await pilot.press("enter")
+            for reply in ("返答1", "返答2"):
+                self.assertIn(reply, rows_of(app, "#turns"))
+            await pilot.press("enter")
+            self.assertNotIn("返答", rows_of(app, "#turns"))
+            # 同時に描いても行は増えない
+            found.talk.turns.append(Turn(3, "指示3", "返答3"))
+            await asyncio.gather(*(app.show_detail() for _ in range(3)))
+            self.assertEqual(len(turns.query(pb.FoldRow)), 3)
+
     async def test_turns_open_and_close(self):
         found = agent("a", talk=Talk(turns=[Turn(i, f"指示{i}\n続き{i}", f"返答{i}") for i in (1, 2, 3)]))
         app = pb.KwskBoard(FakeScanner(found), make_map)
 
         def rows():
-            return {row.number: str(row.content) for row in app.query(pb.TurnRow)}
+            return {item.row.key[2]: str(item.content) for item in app.query("#turns FoldRow")}
 
         def opened():
             return [number for number, text in rows().items() if "返答" in text]
@@ -475,7 +509,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(rows()), [3, 2, 1])
             self.assertEqual(opened(), [])
             self.assertNotIn("続き1", rows()[1])
-            await pilot.click(list(app.query(pb.TurnRow))[2])
+            await pilot.click(list(app.query("#turns FoldRow"))[2])
             self.assertEqual(opened(), [1])
             self.assertIn("続き1", rows()[1])
             # 指示が増えても, 開いたものとフォーカスは保つ
@@ -531,7 +565,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await pilot.pause(0.3)
             await pilot.press("enter")
             await pilot.pause()
-            self.assertIn("目的[/b]", shown(app, "#map"))
+            self.assertIn("目的[/b]", shown(app, "#goal"))
             self.assertIn("1.2k", shown(app, "#map-note"))
             await app.load()
             await pilot.pause(0.1)
@@ -543,7 +577,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
                 await pilot.pause(0.1)
             self.assertEqual(calls, ["a", "fail"])  # 同じ内容で失敗を繰り返さない
             self.assertIn("だめ", shown(app, "#map-note"))
-            self.assertIn("調べる", shown(app, "#map"))
+            self.assertIn("調べる", rows_of(app, "#steps"))
             await pilot.press("r")
             await pilot.pause(0.2)
             self.assertEqual(calls, ["a", "fail", "fail"])
@@ -592,7 +626,23 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         # 指示は人が書いたままの文字で出す
         shown = pb.turn_text(1, Turn(1, "**x**", "**y** [/b]"), True).plain
         self.assertIn("**x**", shown)
+        # 水色は番号と時刻だけで, 本文は染めない
+        row = pb.turn_text(1, Turn(1, "指示", "返答"), True)
+        self.assertEqual(str(row.style), "")
+        cyan = [row.plain[s.start : s.end] for s in row.spans if "cyan" in str(s.style)]
+        self.assertEqual(len(cyan), 1)
+        self.assertTrue(cyan[0].startswith("▾ [1]"))
         self.assertIn("→ y [/b]", shown)
+
+    def test_every_step_state_is_drawable(self):
+        for state in pb.STEP_STATES:
+            for opened in (False, True):
+                with self.subTest(state=state, opened=opened):
+                    text = pb.step_text(worklog.Step(1, "題", state, result="結果", ref=1), opened)
+                    # 間違った書式は, 画面に出すときに初めてエラーになる
+                    for span in text.spans:
+                        Style.parse(str(span.style))
+                    self.assertEqual("結果" in text.plain, opened)
 
     def test_count_only_when_total_is_known(self):
         steps = [worklog.Step(1, "a", "done"), worklog.Step(2, "b"), worklog.Step(3, "c", "dropped")]
