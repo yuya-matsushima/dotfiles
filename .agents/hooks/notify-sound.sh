@@ -14,6 +14,10 @@
 #   - preferredNotifChannel: 'ghostty' で ghostty 側のバナー通知も併用中。
 #     ghostty 側に音があると二重になるので、音が重複していると感じたら
 #     どちらか片方を無効化する。
+#   - Rex の中では鳴らさない。Rex はエージェントの状態 (承認待ち・完了など) を
+#     受け取り, 自身の設定 (Settings > Notifications > Program Activity) で音を
+#     鳴らせるため, 二重になるのを避ける。
+#     Rex 内の tmux では状態が Rex に届かない可能性があるため, 従来どおり鳴らす。
 #   - 再生コマンドをバックグラウンド実行し、hook 全体は即 exit 0（tmux status
 #     など後続 hook の遅延を避けるため）。
 #
@@ -22,6 +26,11 @@
 # ============================================================================
 
 set -eu
+
+# Rex の中 (tmux を挟まない場合) は Rex 側の通知音に任せる
+if [ "${TERM_PROGRAM:-}" = "rex" ] && [ -z "${TMUX:-}" ]; then
+  exit 0
+fi
 
 # macOS: システム音を控えめな音量で再生
 if command -v afplay >/dev/null 2>&1 && [ -f /System/Library/Sounds/Ping.aiff ]; then
