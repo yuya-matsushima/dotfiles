@@ -90,3 +90,24 @@ autocmd('BufWriteCmd', {
     vim.notify('Forbidden file name: ' .. vim.fn.expand('<afile>'), vim.log.levels.ERROR)
   end,
 })
+
+-- Rex ではリモートの nvim を手元のマシンから操作することがあり, wl-copy 等は
+-- リモート側のクリップボードにしか届かない。OSC 52 を併せて送り, 手元にもコピーする。
+-- g:clipboard を osc52 にすると p のたびに端末へ問い合わせるため, コピーだけを足している。
+if vim.env.TERM_PROGRAM == 'rex' then
+  autocmd('TextYankPost', {
+    group = augroup('MyRexClipboard', { clear = true }),
+    callback = function()
+      local event = vim.v.event
+      -- "a などの名前付きレジスタは対象外
+      if not vim.tbl_contains({ '', '+', '*' }, event.regname) then
+        return
+      end
+      local lines = vim.deepcopy(event.regcontents)
+      if event.regtype == 'V' then
+        table.insert(lines, '')
+      end
+      require('vim.ui.clipboard.osc52').copy('+')(lines)
+    end,
+  })
+end
