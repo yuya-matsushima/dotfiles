@@ -58,6 +58,28 @@ Rex (AI エージェント向けターミナル) は `make omarchy_rex` で導�
 
 詳細 (zsh 導入・`chsh` の注意点・OS 別オーバーレイ) は [docs/omarchy.md](docs/omarchy.md) を参照してください。
 
+### Rex の repo-hub (PR / Issue ペイン)
+
+Rex で `prefix i` (`ctrl+e` → `i`) を押すと, フォーカス中のペインのリポジトリの
+open な PR / Issue が右ペイン (幅 40%) に開きます。もう一度押すか `q` で閉じます。
+sub-issue は親の下に, stack PR は最下層の open PR の下に並びます。
+
+| 操作 | 内容 |
+| --- | --- |
+| `j` / `k`, 矢印 | 移動 (詳細ではスクロール) |
+| `enter`, 行クリック (番号も含む) | 詳細を表示 |
+| `escape` / `h` (詳細), `← 一覧` クリック | 一覧に戻る |
+| `backspace`, `← #番号` クリック | 1 つ前の詳細に戻る (なければ一覧) |
+| `h` / `l`, 左右の矢印 (一覧), `tab` | PR / Issues の切り替え |
+| 番号を `cmd` + クリック, `o` | ブラウザで開く |
+| 本文のファイル (`path/to/file.md`) や URL のリンクをクリック | ブラウザで開く (ファイルは GitHub の既定ブランチ) |
+| 詳細の中の Issue / PR 番号クリック | 同じペインで詳細を開く |
+| `r` | 再取得 (自動更新はしません) |
+| `q` | 閉じる |
+
+`uv` と認証済みの `gh` が必要です。実装は `.zsh/bin/repo-hub/`, テストは
+`uv run --script .zsh/bin/repo-hub/test_repo_hub.py` で実行します。
+
 ## コーディングエージェントの共通設定例
 
 Claude Code と Codex は、認証・端末固有パス・プロジェクト履歴などを実設定に
