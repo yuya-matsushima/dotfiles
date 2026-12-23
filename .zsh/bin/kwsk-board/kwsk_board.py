@@ -24,13 +24,12 @@ from rich.cells import cell_len
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import VerticalScroll
+from textual.containers import Vertical, VerticalScroll
 from textual.widgets import ListItem, ListView, Static
 from worklog import Map
 
 INTERVAL = 3.0
 SUBS_SHOWN = 12
-REPLY_LINES = 4
 
 STATES = {
     "blocked": ("◆", "bold red", "Blocked"),
@@ -272,33 +271,21 @@ def head_text(agent: Agent, root: str, board: Map | None = None) -> Text:
     return text
 
 
-def turns_text(turns: list[Turn]) -> Text:
-    """指示の履歴。番号は, 進捗に付けた根拠の [番号] と対応する。"""
-    text = Text(f"指示の履歴 (新しい順, 全 {len(turns)} 件)", "bold")
-    for number in range(len(turns), 0, -1):
-        turn = turns[number - 1]
-        text.append(f"\n\n[{number}] {clock(turn.at)} ", "not bold cyan")
-        text.append(clip(turn.text, REPLY_LINES), "not bold")
-        if turn.reply:
-            text.append("\n→ ", "not bold dim")
-            text.append_text(reply_text(turn.reply))
+def turn_text(number: int, turn: Turn, opened: bool) -> Text:
+    """指示 1 件。番号は, 進捗に付けた根拠の [番号] と対応する。閉じているときは見出しの 1 行だけ。"""
+    text = Text(f"{'▾' if opened else '▸'} [{number}] {clock(turn.at)} ", "cyan")
+    if not opened:
+        return text.append(first_line(turn.text), "not bold default")
+    text.append(turn.text.strip(), "not bold default")
+    if turn.reply:
+        text.append("\n→ ", "not bold default dim")
+        text.append_text(reply_text(turn.reply))
     return text
-
-
-def clip(text: str, lines: int) -> str:
-    rows = [row for row in text.splitlines() if row.strip()]
-    return "\n".join(rows[:lines]) + ("\n…" if len(rows) > lines else "")
-
-
-def clip_text(text: Text, lines: int) -> Text:
-    rows = text.split("\n")
-    shown = Text("\n").join(rows[:lines])
-    return shown.append("\n…", "not bold dim") if len(rows) > lines else shown
 
 
 @lru_cache(maxsize=1024)  # 3 秒ごとの更新で, 同じ返答を何度も変換しない
 def reply_text(reply: str) -> Text:
-    return clip_text(markdown_text(reply), REPLY_LINES)
+    return markdown_text(reply)
 
 
 # html=False: <block> のような文字列を, タグとして捨てずにそのまま出す
@@ -394,6 +381,31 @@ class BackBar(Static):
         self.app.action_close_detail()
 
 
+class TurnRow(Static, can_focus=True):
+    """開閉できる指示 1 件。"""
+
+    BINDINGS = [Binding("enter", "toggle", "Toggle")]
+
+    def __init__(self, number: int) -> None:
+        super().__init__(markup=False)
+        self.number = number
+        self.drawn: object = None
+
+    def show(self, turn: Turn, opened: bool) -> None:
+        state = (turn.at, turn.text, turn.reply, opened)
+        if self.drawn != state:
+            self.drawn = state
+            self.set_class(opened, "opened")
+            self.update(turn_text(self.number, turn, opened))
+
+    def on_click(self) -> None:
+        if not self.screen.get_selected_text():  # 文字を選択しただけなら閉じない
+            self.action_toggle()
+
+    def action_toggle(self) -> None:
+        self.app.toggle_turn(self.number)
+
+
 class KwskBoard(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS = """
@@ -407,6 +419,10 @@ class KwskBoard(App[None]):
     #back:hover { color: $text; background: $boost; }
     #detail { height: 1fr; padding: 0 1; display: none; }
     #detail > Static { height: auto; margin-bottom: 1; }
+    #detail #turns { height: auto; margin-bottom: 1; }
+    #turns TurnRow { height: auto; text-wrap: nowrap; text-overflow: ellipsis; }
+    #turns TurnRow.opened { text-wrap: wrap; text-overflow: fold; margin-bottom: 1; }
+    #turns TurnRow:focus { background: $boost; }
     #keys { height: 1; padding: 0 1; color: $text-muted; text-wrap: nowrap; text-overflow: ellipsis; }
     """
     BINDINGS = [
@@ -428,6 +444,7 @@ class KwskBoard(App[None]):
         self.mapping: set[str] = set()  # 進捗を作っている会話
         self.errors: dict[str, tuple[str, str]] = {}  # 会話 ID → (失敗したときの会話の印, 理由)
         self.slots = asyncio.Semaphore(MAP_WORKERS)
+        self.toggled: dict[tuple[str, int], bool] = {}  # (会話 ID, 指示の番号) → 手で開閉した結果
         self.drawn: dict[str, object] = {}  # 描いた内容。同じなら描き直さない
         self._list_lock = asyncio.Lock()
 
@@ -442,7 +459,8 @@ class KwskBoard(App[None]):
             yield Static(id="map", markup=False)
             yield Static(id="map-note", markup=False)
             yield Static(id="subs", markup=False)
-            yield Static(id="turns", markup=False)
+            yield Static(id="turns-title", markup=False)
+            yield Vertical(id="turns")
         yield Static(LIST_KEYS, id="keys", markup=False)
 
     def on_mount(self) -> None:
@@ -563,8 +581,11 @@ class KwskBoard(App[None]):
             "#map": map_text(board),
             "#map-note": self.map_note(agent, board),
             "#subs": subs_text(agent.talk.subs) if agent.talk.subs else Text(),
-            "#turns": turns_text(agent.talk.turns) if agent.talk.turns else Text(),
+            "#turns-title": Text(f"指示の履歴 (新しい順, 全 {len(agent.talk.turns)} 件)", "bold")
+            if agent.talk.turns
+            else Text(),
         }
+        await self.show_turns(agent)
         if self.drawn.get("detail") == parts:
             return
         self.drawn["detail"] = parts
@@ -572,6 +593,34 @@ class KwskBoard(App[None]):
             part = self.query_one(selector, Static)
             part.update(text)
             part.display = bool(text)
+
+    async def show_turns(self, agent: Agent) -> None:
+        box = self.query_one("#turns", Vertical)
+        turns = agent.talk.turns
+        rows = {row.number: row for row in box.query(TurnRow)}
+        if self.drawn.get("turns") != agent.session_id or len(rows) > len(turns):
+            await box.remove_children()
+            rows = {}
+            self.drawn["turns"] = agent.session_id
+        # 新しいものほど上。増えた分だけ足して, 残りの行とフォーカスは保つ
+        added = [TurnRow(number) for number in range(len(turns), len(rows), -1)]
+        if added:
+            await box.mount(*added, before=0 if rows else None)
+        for row in box.query(TurnRow):
+            row.show(turns[row.number - 1], self.is_open(agent, row.number))
+
+    def is_open(self, agent: Agent, number: int) -> bool:
+        """手で開閉していなければ, 最新の指示だけ開く。"""
+        return self.toggled.get((agent.session_id, number), number == len(agent.talk.turns))
+
+    def toggle_turn(self, number: int) -> None:
+        agent = self.target()
+        if agent and number <= len(agent.talk.turns):
+            opened = not self.is_open(agent, number)
+            self.toggled[agent.session_id, number] = opened
+            for row in self.query(TurnRow):
+                if row.number == number:
+                    row.show(agent.talk.turns[number - 1], opened)
 
     def map_note(self, agent: Agent, board: Map | None) -> Text:
         if agent.session_id in self.mapping:

@@ -425,7 +425,7 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await pilot.press("enter")
             await pilot.pause()
             self.assertIn("題b[/b]", shown(app, "#head"))
-            self.assertIn("指示[x]", shown(app, "#turns"))
+            self.assertIn("指示[x]", shown(app, "#turns TurnRow"))
             self.assertIn("進捗を更新", shown(app, "#keys"))
             await pilot.press("h")  # 移動のつもりで押しても閉じない
             self.assertEqual(app.current, "b")
@@ -459,6 +459,41 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await app.load()
             await pilot.pause()
             self.assertEqual(app.current, "")  # 途中で 1 つに減っても切り替えない
+
+    async def test_turns_open_and_close(self):
+        found = agent("a", talk=Talk(turns=[Turn(i, f"指示{i}\n続き{i}", f"返答{i}") for i in (1, 2, 3)]))
+        app = pb.KwskBoard(FakeScanner(found), make_map)
+
+        def rows():
+            return {row.number: str(row.content) for row in app.query(pb.TurnRow)}
+
+        def opened():
+            return [number for number, text in rows().items() if "返答" in text]
+
+        async with app.run_test(size=(60, 60)) as pilot:
+            await pilot.pause(0.3)
+            self.assertEqual(list(rows()), [3, 2, 1])
+            self.assertEqual(opened(), [3])  # 最新だけ開く
+            self.assertNotIn("続き1", rows()[1])
+            await pilot.click(list(app.query(pb.TurnRow))[2])
+            self.assertEqual(opened(), [3, 1])
+            self.assertIn("続き1", rows()[1])
+            # 指示が増えても, 手で開いたものとフォーカスは保つ。最新だけの分は次へ移る
+            focused = app.focused
+            found.talk.turns.append(Turn(4, "指示4", "返答4"))
+            await app.load()
+            await pilot.pause()
+            self.assertEqual(list(rows()), [4, 3, 2, 1])
+            self.assertEqual(opened(), [4, 1])
+            self.assertIs(app.focused, focused)
+            await pilot.press("enter")
+            self.assertEqual(opened(), [4])
+            # 会話が変わったら作り直す
+            found.session_id, found.talk = "other", Talk(turns=[Turn(9, "別", "返答9")])
+            await app.load()
+            await pilot.pause()
+            self.assertEqual(opened(), [1])
+            self.assertIn("別", rows()[1])
 
     async def test_closed_pane_returns_to_list(self):
         scanner = FakeScanner(agent("a"))
@@ -552,10 +587,9 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
         )
         bold = [text.plain[s.start : s.end] for s in text.spans if "bold" in str(s.style).split() and "not bold" not in str(s.style)]
         self.assertIn("結果", bold)
-        self.assertEqual(pb.clip_text(text, 2).plain, "結果\n太字 と a_b と 名前 と <tag>\n…")
         self.assertEqual(pb.markdown_text("").plain, "")
         # 指示は人が書いたままの文字で出す
-        shown = pb.turns_text([Turn(1, "**x**", "**y** [/b]")]).plain
+        shown = pb.turn_text(1, Turn(1, "**x**", "**y** [/b]"), True).plain
         self.assertIn("**x**", shown)
         self.assertIn("→ y [/b]", shown)
 
