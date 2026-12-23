@@ -10,6 +10,7 @@ import ast
 import asyncio
 import json
 import os
+import posixpath
 import re
 import sys
 from collections.abc import Awaitable, Callable
@@ -249,8 +250,29 @@ def split_refs(text: str, repo: str) -> list[tuple[str, str | None]]:
     return [part for part in parts if part[0]]
 
 
+def file_url(href: str, repo: str) -> str:
+    """repo 内のファイルへの相対リンクを GitHub の URL にする。それ以外はそのまま返す。
+
+    issue / PR の本文には基準になる場所がないので, repo の直下から辿る。
+    """
+    try:
+        parts = urlsplit(href)
+    except ValueError:
+        return href
+    if parts.scheme or parts.netloc or not parts.path:
+        return href
+    # 先頭に / を付けて正規化すると, ../ で repo の外に出ない
+    path = posixpath.normpath("/" + parts.path.lstrip("/"))
+    query = f"?{parts.query}" if parts.query else ""
+    fragment = f"#{parts.fragment}" if parts.fragment else ""
+    return f"https://github.com/{repo}/blob/HEAD{path.rstrip('/')}{query}{fragment}"
+
+
 def markdown_parser(repo: str) -> MarkdownIt:
-    """#12 をリンクにする Markdown パーサー。コードと既存のリンクの中は変えない。"""
+    """#12 と相対リンクを GitHub へのリンクにする Markdown パーサー。
+
+    コードと既存のリンクの中の #12 は変えない。
+    """
 
     def link_refs(state) -> None:
         for block in state.tokens:
@@ -260,6 +282,8 @@ def markdown_parser(repo: str) -> MarkdownIt:
             in_link = 0
             for token in block.children or []:
                 in_link += token.nesting if token.type in ("link_open", "link_close") else 0
+                if token.type == "link_open":
+                    token.attrs["href"] = file_url(str(token.attrs.get("href") or ""), repo)
                 if token.type != "text" or in_link:
                     children.append(token)
                     continue

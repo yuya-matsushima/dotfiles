@@ -164,6 +164,23 @@ class SmallTest(unittest.TestCase):
         self.assertIsNone(hub.parse_ref(url(1, "pull") + "/files"))
         self.assertIsNone(hub.parse_ref("https://example.com/o/r/issues/1"))
 
+    def test_file_url(self):
+        blob = f"https://github.com/{REPO}/blob/HEAD"
+        for href, expected in {
+            "docs/a.md": f"{blob}/docs/a.md",
+            "./docs/a.md#L3": f"{blob}/docs/a.md#L3",
+            "/docs/a.md": f"{blob}/docs/a.md",
+            "../../a.md": f"{blob}/a.md",
+            "#section": "#section",
+            "mailto:a@example.com": "mailto:a@example.com",
+            "//example.com/x": "//example.com/x",
+            "https://example.com/x": "https://example.com/x",
+        }.items():
+            with self.subTest(href=href):
+                self.assertEqual(hub.file_url(href, REPO), expected)
+        html = hub.markdown_parser(REPO).render("[a](./knowledge/管理.md)")
+        self.assertIn(f'href="{blob}/knowledge/%E7%AE%A1%E7%90%86.md"', html)
+
     def test_markdown_refs_skip_code_and_links(self):
         html = hub.markdown_parser(REPO).render("#1 `#2` [#3](https://e.com)\n\n    #4\n")
         self.assertEqual(html.count("<a "), 2)
@@ -428,7 +445,10 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(links(head), {url(10)})
             self.assertEqual(links(section), {url(11)})
             block = app.query_one(Markdown).query("MarkdownBlock").first()
-            self.assertEqual(links(block), {url(7), "https://example.com/x"})
+            self.assertEqual(
+                links(block),
+                {url(7), "https://example.com/x", f"https://github.com/{REPO}/blob/HEAD/docs/a.md"},
+            )
 
     async def test_browser_falls_back_when_rex_refuses(self):
         class Refusing(Fake):

@@ -61,7 +61,7 @@ Rex (AI エージェント向けターミナル) は `make omarchy_rex` で導�
 ### Rex の repo-hub (PR / Issue ペイン)
 
 Rex で `prefix i` (`ctrl+e` → `i`) を押すと, フォーカス中のペインのリポジトリの
-open な PR / Issue が右ペイン (幅 約 33%) に開きます。もう一度押すか `q` で閉じます。
+open な PR / Issue が右ペイン (幅 40%) に開きます。もう一度押すか `q` で閉じます。
 sub-issue は親の下に, stack PR は最下層の open PR の下に並びます。
 
 | 操作 | 内容 |
@@ -72,6 +72,7 @@ sub-issue は親の下に, stack PR は最下層の open PR の下に並びま�
 | `backspace`, `← #番号` クリック | 1 つ前の詳細に戻る (なければ一覧) |
 | `h` / `l`, 左右の矢印 (一覧), `tab` | PR / Issues の切り替え |
 | 番号を `cmd` + クリック, `o` | ブラウザで開く |
+| 本文のファイル (`path/to/file.md`) や URL のリンクをクリック | ブラウザで開く (ファイルは GitHub の既定ブランチ) |
 | 詳細の中の Issue / PR 番号クリック | 同じペインで詳細を開く |
 | `r` | 再取得 (自動更新はしません) |
 | `q` | 閉じる |
