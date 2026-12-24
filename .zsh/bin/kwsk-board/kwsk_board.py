@@ -24,6 +24,7 @@ from agents import Agent, RexError, Scanner, Sub, Turn, clean, first_line
 from markdown_it import MarkdownIt
 from rich.cells import cell_len
 from rich.text import Text
+from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
@@ -498,14 +499,54 @@ class Block(Vertical):
         self.app.toggle(keys if keys <= self.app.opened else keys - self.app.opened)
 
 
+G_WAIT = 1.0  # gg の 2 つ目を待つ秒数 (vim の timeoutlen と同じ)
+
+
+class MoreMarks:
+    """スクロールバーの代わりに, 続きがある側の端へ ▲ / ▼ を出す。
+
+    枠の行は常に確保するので, 印が出たり消えたりしても中身はずれない。
+    """
+
+    def on_resize(self) -> None:
+        self.mark_more()
+
+    def watch_virtual_size(self) -> None:  # 中身だけが増減したときは Resize が届かない
+        self.mark_more()
+
+    def watch_scroll_y(self, old: float, new: float) -> None:
+        super().watch_scroll_y(old, new)
+        self.mark_more()
+
+    def mark_more(self) -> None:
+        self.border_title = "▲" if round(self.scroll_y) > 0 else ""
+        self.border_subtitle = "▼" if round(self.scroll_y) < self.max_scroll_y else ""
+
+
+class AgentList(MoreMarks, ListView):
+    pass
+
+
+class Detail(MoreMarks, VerticalScroll):
+    pass
+
+
 class KwskBoard(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS = """
     #title { height: 1; padding: 0 1; text-style: bold; text-wrap: nowrap; text-overflow: ellipsis; }
     #message { height: auto; padding: 1; color: $text-muted; }
     #list { height: 1fr; }
-    /* 標準の 2 セル幅は狭いペインでは太い */
-    #list, #detail { scrollbar-size-vertical: 1; }
+    /* スクロールバーは出さず, 上下の枠に ▲ / ▼ を出す (MoreMarks) */
+    #list, #detail {
+        scrollbar-size-vertical: 0;
+        border-top: blank;
+        border-bottom: blank;
+        border-title-align: center;
+        border-subtitle-align: center;
+        border-title-color: $text-muted;
+        border-subtitle-color: $text-muted;
+    }
     #list ListItem { height: auto; padding: 0 1; }
     #list AgentRow { margin-bottom: 1; }
     #list Static { height: auto; text-wrap: nowrap; text-overflow: ellipsis; }
@@ -527,6 +568,8 @@ class KwskBoard(App[None]):
         Binding("escape,backspace", "close_detail", "List"),
         Binding("j", "move(1)", "Down"),
         Binding("k", "move(-1)", "Up"),
+        Binding("g", "top", "Top"),
+        Binding("G", "edge(False)", "Bottom"),
         Binding("r", "refresh", "Refresh"),
     ]
 
@@ -543,15 +586,16 @@ class KwskBoard(App[None]):
         self.slots = asyncio.Semaphore(MAP_WORKERS)
         self.opened: set[tuple] = set()  # 開いている行 (Row.key)
         self.drawn: dict[str, object] = {}  # 描いた内容。同じなら描き直さない
+        self.g_at: float | None = None  # 1 つ目の g を押した時刻
         self._list_lock = asyncio.Lock()
         self._detail_lock = asyncio.Lock()
 
     def compose(self) -> ComposeResult:
         yield Static(f"進捗ボード · {clean(self.scanner.name)}", id="title", markup=False)
         yield Static("読み込み中…", id="message", markup=False)
-        yield ListView(id="list")
+        yield AgentList(id="list")
         yield BackBar("← 一覧 (esc)", id="back", markup=False)
-        with VerticalScroll(id="detail"):
+        with Detail(id="detail"):
             yield Static(id="head", markup=False)
             yield Static(id="ask", markup=False)
             yield Static(id="goal", markup=False)
@@ -783,6 +827,33 @@ class KwskBoard(App[None]):
             self.toggle_detail(False)
 
     # -- 操作 ---------------------------------------------------------------
+
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, events.Key) and event.key != "g":
+            self.g_at = None  # 間に別のキーを挟んだら gg にしない
+        await super().on_event(event)
+
+    def action_top(self) -> None:
+        """vim の gg。G_WAIT 秒以内に続けて 2 回押したら先頭へ。"""
+        now = time.monotonic()
+        if self.g_at is None or now - self.g_at > G_WAIT:
+            self.g_at = now
+            return
+        self.g_at = None
+        self.action_edge(True)
+
+    def action_edge(self, top: bool) -> None:
+        """一覧では選択を, 詳細では表示を先頭 / 末尾へ移す。"""
+        if self.current:
+            box = self.query_one("#detail", VerticalScroll)
+        else:
+            box = self.query_one("#list", ListView)
+            box.focus()
+            # 見出しの行は選べないので飛ばす
+            rows = [i for i, row in enumerate(box.children) if not row.disabled]
+            if rows:
+                box.index = rows[0 if top else -1]
+        box.scroll_home(animate=False) if top else box.scroll_end(animate=False)
 
     def action_move(self, step: int) -> None:
         if self.current:
