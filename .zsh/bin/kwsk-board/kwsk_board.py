@@ -504,6 +504,8 @@ class KwskBoard(App[None]):
     #title { height: 1; padding: 0 1; text-style: bold; text-wrap: nowrap; text-overflow: ellipsis; }
     #message { height: auto; padding: 1; color: $text-muted; }
     #list { height: 1fr; }
+    /* 標準の 2 セル幅は狭いペインでは太い */
+    #list, #detail { scrollbar-size-vertical: 1; }
     #list ListItem { height: auto; padding: 0 1; }
     #list AgentRow { margin-bottom: 1; }
     #list Static { height: auto; text-wrap: nowrap; text-overflow: ellipsis; }

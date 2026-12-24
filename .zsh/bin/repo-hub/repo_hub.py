@@ -661,6 +661,8 @@ class RepoHub(App[None]):
     #repo { height: 1; padding: 0 1; text-style: bold; text-wrap: nowrap; text-overflow: ellipsis; }
     #message { height: auto; padding: 1; }
     #list { height: 1fr; }
+    /* 標準の 2 セル幅は狭いペインでは太い */
+    #list, #detail { scrollbar-size-vertical: 1; }
     #list Static { height: 2; text-wrap: nowrap; text-overflow: ellipsis; }
     #back { height: 1; padding: 0 1; color: $text-muted; display: none; }
     #back:hover { color: $text; background: $boost; }
