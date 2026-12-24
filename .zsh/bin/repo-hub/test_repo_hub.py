@@ -365,6 +365,79 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             # 見出しの上下は 1 行。先頭の見出しの上は詰める
             self.assertEqual(rows, [(0, 1), (2, 1), (4, 1), (6, 1), (8, 1), (10, 1)])
 
+    async def test_marks_show_where_more_is(self):
+        app = hub.RepoHub("/repo", Fake(prs=[pr(n) for n in range(1, 31)]))
+        async with app.run_test(size=(40, 20)) as pilot:
+            await self.settle(app, pilot)
+            box = app.query_one("#list")
+
+            def marks():
+                return box.border_title, box.border_subtitle
+
+            self.assertEqual(box.scrollbar_size_vertical, 0)
+            self.assertEqual(marks(), ("", "▼"))
+            box.scroll_to(y=3, animate=False)
+            await pilot.pause()
+            self.assertEqual(marks(), ("▲", "▼"))
+            box.scroll_end(animate=False)
+            await pilot.pause()
+            self.assertEqual(marks(), ("▲", ""))
+            await pilot.resize_terminal(40, 200)  # 全部入れば消える
+            await pilot.pause()
+            self.assertEqual(marks(), ("", ""))
+
+    async def test_marks_follow_content_loaded_later(self):
+        fake = Fake(prs=[pr(1)], detail={"body": "a", "state": "OPEN", "comments": []})
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(40, 30)) as pilot:
+            await self.settle(app, pilot)
+            await pilot.press("enter")
+            await self.settle(app, pilot)
+            box = app.query_one("#detail")
+            self.assertTrue(box.display)
+            self.assertEqual(box.border_subtitle, "")
+            more = Static("\n".join("x" * 60))
+            await box.mount(more)
+            await pilot.pause()
+            self.assertEqual(box.scroll_y, 0)
+            self.assertEqual(box.border_subtitle, "▼")
+            await more.remove()
+            await pilot.pause()
+            self.assertEqual(box.border_subtitle, "")
+
+    async def test_gg_and_G_jump_to_edges(self):
+        fake = Fake(prs=[pr(n) for n in range(1, 31)], detail={"body": "a", "state": "OPEN", "comments": []})
+        app = hub.RepoHub("/repo", fake)
+        async with app.run_test(size=(40, 20)) as pilot:
+            await self.settle(app, pilot)
+            box = app.query_one("#list")
+            await pilot.press("G")
+            await pilot.pause()
+            self.assertEqual((box.index, box.border_subtitle), (29, ""))
+            await pilot.press("g")
+            self.assertEqual(box.index, 29)  # 1 回では動かない
+            await pilot.press("k", "g")
+            self.assertEqual(box.index, 28)  # 間に別のキーを挟んだら続きにしない
+            await pilot.press("g")
+            await pilot.pause()
+            self.assertEqual((box.index, box.border_title), (0, ""))
+            with mock.patch.object(hub, "G_WAIT", -1):  # 時間切れ
+                await pilot.press("G", "g", "g")
+            self.assertEqual(box.index, 29)
+
+            await pilot.press("enter")
+            await self.settle(app, pilot)
+            detail = app.query_one("#detail")
+            await detail.mount(Static("\n".join("x" * 60)))
+            await pilot.pause()
+            await pilot.press("G")
+            await pilot.pause()
+            self.assertGreater(detail.scroll_y, 0)
+            self.assertEqual(detail.scroll_y, detail.max_scroll_y)
+            await pilot.press("g", "g")
+            await pilot.pause()
+            self.assertEqual(detail.scroll_y, 0)
+
     async def test_heading_styles(self):
         body = "\n\n".join(f"{'#' * level} h{level}" for level in range(1, 7))
         fake = Fake(prs=[pr(1)], detail={"body": body, "state": "OPEN", "comments": []})

@@ -14,6 +14,7 @@ import os
 import posixpath
 import re
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -646,7 +647,31 @@ class ItemRow(ListItem):
         self.kind = kind
 
 
-class ItemList(ListView):
+G_WAIT = 1.0  # gg の 2 つ目を待つ秒数 (vim の timeoutlen と同じ)
+
+
+class MoreMarks:
+    """スクロールバーの代わりに, 続きがある側の端へ ▲ / ▼ を出す。
+
+    枠の行は常に確保するので, 印が出たり消えたりしても中身はずれない。
+    """
+
+    def on_resize(self) -> None:
+        self.mark_more()
+
+    def watch_virtual_size(self) -> None:  # 中身だけが増減したときは Resize が届かない
+        self.mark_more()
+
+    def watch_scroll_y(self, old: float, new: float) -> None:
+        super().watch_scroll_y(old, new)
+        self.mark_more()
+
+    def mark_more(self) -> None:
+        self.border_title = "▲" if round(self.scroll_y) > 0 else ""
+        self.border_subtitle = "▼" if round(self.scroll_y) < self.max_scroll_y else ""
+
+
+class ItemList(MoreMarks, ListView):
     """左右でタブを切り替える一覧。詳細では h が「一覧に戻る」なので, ここだけに置く。"""
 
     BINDINGS = [
@@ -655,12 +680,26 @@ class ItemList(ListView):
     ]
 
 
+class Detail(MoreMarks, VerticalScroll):
+    pass
+
+
 class RepoHub(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS = """
     #repo { height: 1; padding: 0 1; text-style: bold; text-wrap: nowrap; text-overflow: ellipsis; }
     #message { height: auto; padding: 1; }
     #list { height: 1fr; }
+    /* スクロールバーは出さず, 上下の枠に ▲ / ▼ を出す (MoreMarks) */
+    #list, #detail {
+        scrollbar-size-vertical: 0;
+        border-top: blank;
+        border-bottom: blank;
+        border-title-align: center;
+        border-subtitle-align: center;
+        border-title-color: $text-muted;
+        border-subtitle-color: $text-muted;
+    }
     #list Static { height: 2; text-wrap: nowrap; text-overflow: ellipsis; }
     #back { height: 1; padding: 0 1; color: $text-muted; display: none; }
     #back:hover { color: $text; background: $boost; }
@@ -685,6 +724,8 @@ class RepoHub(App[None]):
         Binding("tab,shift+tab", "switch_tab", "Tab", priority=True),
         Binding("j", "move(1)", "Down"),
         Binding("k", "move(-1)", "Up"),
+        Binding("g", "top", "Top"),
+        Binding("G", "edge(False)", "Bottom"),
         Binding("o", "browse", "Browser"),
         Binding("r", "refresh", "Refresh"),
     ]
@@ -700,6 +741,7 @@ class RepoHub(App[None]):
         # 辿ってきた詳細 (item, kind, スクロール位置)
         self.history: list[tuple[dict, str, float]] = []
         self.details: dict[str, dict] = {}
+        self.g_at: float | None = None  # 1 つ目の g を押した時刻
         self._list_lock = asyncio.Lock()
         self._detail_lock = asyncio.Lock()
 
@@ -709,7 +751,7 @@ class RepoHub(App[None]):
         yield Static("読み込み中…", id="message", markup=False)
         yield ItemList(id="list")
         yield BackBar("← 一覧 (esc)", id="back", markup=False)
-        yield VerticalScroll(id="detail")
+        yield Detail(id="detail")
 
     def on_mount(self) -> None:
         # タブをクリックしてもキー操作は一覧に残す
@@ -1080,6 +1122,31 @@ class RepoHub(App[None]):
         return widgets
 
     # -- 操作 ---------------------------------------------------------------
+
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, events.Key) and event.key != "g":
+            self.g_at = None  # 間に別のキーを挟んだら gg にしない
+        await super().on_event(event)
+
+    def action_top(self) -> None:
+        """vim の gg。G_WAIT 秒以内に続けて 2 回押したら先頭へ。"""
+        now = time.monotonic()
+        if self.g_at is None or now - self.g_at > G_WAIT:
+            self.g_at = now
+            return
+        self.g_at = None
+        self.action_edge(True)
+
+    def action_edge(self, top: bool) -> None:
+        """一覧では選択を, 詳細では表示を先頭 / 末尾へ移す。"""
+        if self.current:
+            box = self.query_one("#detail", VerticalScroll)
+        else:
+            box = self.query_one("#list", ListView)
+            box.focus()
+            if len(box):
+                box.index = 0 if top else len(box) - 1
+        box.scroll_home(animate=False) if top else box.scroll_end(animate=False)
 
     def action_move(self, step: int) -> None:
         if self.current:

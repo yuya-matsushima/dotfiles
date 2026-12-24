@@ -466,6 +466,75 @@ class BoardTest(TempCase, unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(app.current, "")  # 途中で 1 つに減っても切り替えない
 
+    async def test_marks_show_where_more_is(self):
+        app = pb.KwskBoard(FakeScanner(*[agent(f"a{n}") for n in range(30)]), make_map)
+        async with app.run_test(size=(40, 20)) as pilot:
+            await pilot.pause(0.3)
+            box = app.query_one("#list")
+
+            def marks():
+                return box.border_title, box.border_subtitle
+
+            self.assertEqual(box.scrollbar_size_vertical, 0)
+            self.assertEqual(marks(), ("", "▼"))
+            box.scroll_to(y=3, animate=False)
+            await pilot.pause()
+            self.assertEqual(marks(), ("▲", "▼"))
+            box.scroll_end(animate=False)
+            await pilot.pause()
+            self.assertEqual(marks(), ("▲", ""))
+            await pilot.resize_terminal(40, 200)  # 全部入れば消える
+            await pilot.pause()
+            self.assertEqual(marks(), ("", ""))
+
+    async def test_marks_follow_content_loaded_later(self):
+        app = pb.KwskBoard(FakeScanner(agent("a")), make_map)
+        async with app.run_test(size=(60, 50)) as pilot:
+            await pilot.pause(0.3)
+            box = app.query_one("#detail")
+            self.assertTrue(box.display)
+            self.assertEqual(box.border_subtitle, "")
+            more = Static("\n".join("x" * 60))
+            await box.mount(more)
+            await pilot.pause()
+            self.assertEqual(box.scroll_y, 0)
+            self.assertEqual(box.border_subtitle, "▼")
+            await more.remove()
+            await pilot.pause()
+            self.assertEqual(box.border_subtitle, "")
+
+    async def test_gg_and_G_jump_to_edges(self):
+        app = pb.KwskBoard(FakeScanner(*[agent(f"a{n}") for n in range(30)]), make_map)
+        async with app.run_test(size=(40, 20)) as pilot:
+            await pilot.pause(0.3)
+            box = app.query_one("#list")  # 0 番目は選べない見出し
+            await pilot.press("G")
+            await pilot.pause()
+            self.assertEqual((box.index, box.border_subtitle), (30, ""))
+            await pilot.press("g")
+            self.assertEqual(box.index, 30)  # 1 回では動かない
+            await pilot.press("k", "g")
+            self.assertEqual(box.index, 29)  # 間に別のキーを挟んだら続きにしない
+            await pilot.press("g")
+            await pilot.pause()
+            self.assertEqual((box.index, box.border_title), (1, ""))
+            with mock.patch.object(pb, "G_WAIT", -1):  # 時間切れ
+                await pilot.press("G", "g", "g")
+            self.assertEqual(box.index, 30)
+
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            detail = app.query_one("#detail")
+            await detail.mount(Static("\n".join("x" * 60)))
+            await pilot.pause()
+            await pilot.press("G")
+            await pilot.pause()
+            self.assertGreater(detail.scroll_y, 0)
+            self.assertEqual(detail.scroll_y, detail.max_scroll_y)
+            await pilot.press("g", "g")
+            await pilot.pause()
+            self.assertEqual(detail.scroll_y, 0)
+
     async def test_blocks_open_and_close_together(self):
         found = agent("a", talk=Talk(turns=[Turn(1, "指示1", "返答1"), Turn(2, "指示2", "返答2")]))
         app = pb.KwskBoard(FakeScanner(found), make_map)
