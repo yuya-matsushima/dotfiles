@@ -281,6 +281,9 @@ export KWSK_BOARD_MODEL=claude/sonnet
 # export KWSK_BOARD_MODEL=codex/gpt-6.2-sol
 # export KWSK_BOARD_MODEL=opencode/opencode-go/gpt-6-luna  # 例外的に使う
 
+# Rex では Claude Code の画像プレビューを有効にする (リモートの Rex でも同じ)
+[[ "$TERM_PROGRAM" == "rex" ]] && export CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1
+
 [ -f $HOME/.zshrc_local ] && source $HOME/.zshrc_local
 
 # start tmux via tmx for Alacritty, Ghostty and Foot
