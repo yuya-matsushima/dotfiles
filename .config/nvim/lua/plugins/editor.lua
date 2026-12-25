@@ -121,7 +121,28 @@ return {
   {
     'thinca/vim-quickrun',
     keys = {
-      { 'qq', '<Plug>(quickrun)', desc = 'QuickRun' },
+      {
+        'qq',
+        function()
+          local root = vim.bo.filetype == 'rust' and vim.fs.root(0, 'Cargo.toml')
+          if not root then
+            vim.cmd('QuickRun -mode n')
+            return
+          end
+          -- 既定の rustc は単一ファイルしか扱えないため, Cargo プロジェクトでは cargo run を使う。
+          -- cargo はディスク上のソースを読むため, 未保存の変更を先に書き込む
+          vim.cmd.update()
+          -- hook/cd は BufEnter の自動 lcd (utils/lcd.lua) に打ち消されるため, コマンド側で移動する。
+          -- quickrun は exec を式展開 (@ & $ %) と % 展開の 2 段で処理するため, エスケープする
+          local cd = ('cd ' .. vim.fn.shellescape(root) .. ' && '):gsub('%%', '%%%%'):gsub('[@&$%%\\]', '\\%0')
+          vim.fn['quickrun#run']({
+            mode = 'n',
+            type = 'rust/cargo',
+            exec = cd .. '%c run %o',
+          })
+        end,
+        desc = 'QuickRun',
+      },
     },
     config = function()
       vim.g.quickrun_config = {
