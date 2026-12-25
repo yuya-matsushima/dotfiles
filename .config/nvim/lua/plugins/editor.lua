@@ -123,6 +123,18 @@ return {
     keys = {
       { 'qq', '<Plug>(quickrun)', desc = 'QuickRun' },
     },
+    init = function()
+      -- 既定の rustc は単一ファイルしか扱えないため, Cargo プロジェクトでは cargo run を使う
+      vim.api.nvim_create_autocmd('FileType', {
+        group = vim.api.nvim_create_augroup('QuickRunCargo', { clear = true }),
+        pattern = 'rust',
+        callback = function(args)
+          if vim.fs.root(args.buf, 'Cargo.toml') then
+            vim.b[args.buf].quickrun_config = { type = 'rust/cargo' }
+          end
+        end,
+      })
+    end,
     config = function()
       vim.g.quickrun_config = {
         ['_'] = {
