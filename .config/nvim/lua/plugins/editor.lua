@@ -124,32 +124,24 @@ return {
       {
         'qq',
         function()
-          -- cargo run はディスク上のソースを読むため, 未保存の変更を先に書き込む
-          if (vim.b.quickrun_config or {}).type == 'rust/cargo' then
+          local root = vim.bo.filetype == 'rust' and vim.fs.root(0, 'Cargo.toml')
+          if root then
+            -- 既定の rustc は単一ファイルしか扱えないため, Cargo プロジェクトでは cargo run を使う。
+            -- cargo はディスク上のソースを読むため, 未保存の変更を先に書き込む
             vim.cmd.update()
+            vim.b.quickrun_config = {
+              type = 'rust/cargo',
+              -- quickrun は値を式展開 (@ & $ %) と % 展開の 2 段で処理するため, パスをエスケープする
+              ['hook/cd/directory'] = (root:gsub('%%', '%%%%'):gsub('[@&$%%\\]', '\\%0')),
+            }
+          else
+            vim.b.quickrun_config = nil
           end
           vim.cmd('QuickRun -mode n')
         end,
         desc = 'QuickRun',
       },
     },
-    init = function()
-      -- 既定の rustc は単一ファイルしか扱えないため, Cargo プロジェクトでは cargo run を使う
-      vim.api.nvim_create_autocmd('FileType', {
-        group = vim.api.nvim_create_augroup('QuickRunCargo', { clear = true }),
-        pattern = 'rust',
-        callback = function(args)
-          local root = vim.fs.root(args.buf, 'Cargo.toml')
-          if root then
-            vim.b[args.buf].quickrun_config = {
-              type = 'rust/cargo',
-              -- quickrun は値を式展開 (@ & $ %) と % 展開の 2 段で処理するため, パスをエスケープする
-              ['hook/cd/directory'] = (root:gsub('%%', '%%%%'):gsub('[@&$%%\\]', '\\%0')),
-            }
-          end
-        end,
-      })
-    end,
     config = function()
       vim.g.quickrun_config = {
         ['_'] = {
