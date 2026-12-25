@@ -126,7 +126,7 @@ Operator-pending / Visual モードで動作します。
 
 | キー操作 | モード | 動作 | 設定元 |
 |---|---|---|---|
-| `qq` | Normal | QuickRun (現在のファイルを実行。Cargo プロジェクトでは `cargo run`) | `plugins/editor.lua` |
+| `qq` | Normal | QuickRun (現在のファイルを実行。Cargo プロジェクトでは保存して `cargo run`) | `plugins/editor.lua` |
 | `Alt+e` | Insert | ペア文字で高速ラッピング (nvim-autopairs) | `plugins/editor.lua` |
 
 ---

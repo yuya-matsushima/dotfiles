@@ -121,7 +121,17 @@ return {
   {
     'thinca/vim-quickrun',
     keys = {
-      { 'qq', '<Plug>(quickrun)', desc = 'QuickRun' },
+      {
+        'qq',
+        function()
+          -- cargo run はディスク上のソースを読むため, 未保存の変更を先に書き込む
+          if (vim.b.quickrun_config or {}).type == 'rust/cargo' then
+            vim.cmd.update()
+          end
+          vim.cmd('QuickRun -mode n')
+        end,
+        desc = 'QuickRun',
+      },
     },
     init = function()
       -- 既定の rustc は単一ファイルしか扱えないため, Cargo プロジェクトでは cargo run を使う
@@ -129,8 +139,12 @@ return {
         group = vim.api.nvim_create_augroup('QuickRunCargo', { clear = true }),
         pattern = 'rust',
         callback = function(args)
-          if vim.fs.root(args.buf, 'Cargo.toml') then
-            vim.b[args.buf].quickrun_config = { type = 'rust/cargo' }
+          local root = vim.fs.root(args.buf, 'Cargo.toml')
+          if root then
+            vim.b[args.buf].quickrun_config = {
+              type = 'rust/cargo',
+              ['hook/cd/directory'] = root,
+            }
           end
         end,
       })
