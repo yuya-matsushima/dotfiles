@@ -13,7 +13,8 @@ ruby = "latest"
 python = "latest"
 go = "latest"
 golangci-lint = "latest"
-rust = "latest"
+# rust-analyzer の本体が無いと rustup の proxy と mise の shim が互いを呼び続けて失敗する
+rust = { version = "latest", components = "rust-analyzer" }
 aws-cli = "latest"
 gcloud = "latest"
 aws-sam = "latest"
