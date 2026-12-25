@@ -143,7 +143,8 @@ return {
           if root then
             vim.b[args.buf].quickrun_config = {
               type = 'rust/cargo',
-              ['hook/cd/directory'] = root,
+              -- quickrun は値を式展開 (@ & $ %) と % 展開の 2 段で処理するため, パスをエスケープする
+              ['hook/cd/directory'] = (root:gsub('%%', '%%%%'):gsub('[@&$%%\\]', '\\%0')),
             }
           end
         end,
