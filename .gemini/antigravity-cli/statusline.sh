@@ -56,7 +56,19 @@ usage_color() {
     fi
 }
 
-MODEL=$(printf '%s' "$input" | jq -r '.model.display_name // .model.id // "Unknown"')
+# Reasoning effort level ("-" when the current model does not report effort)
+EFFORT=$(printf '%s' "$input" | jq -r '.model.effort // "-"')
+
+# Strip trailing effort suffix from display_name (e.g. "Gemini Helium (High)") when
+# model.effort is reported separately, to avoid redundant "Model (High) | ⚡high".
+MODEL=$(printf '%s' "$input" | jq -r '
+    (.model.display_name // .model.id // "Unknown") as $m |
+    if (.model.effort // "") != "" then
+        $m | sub(" \\((low|medium|high|extra|xhigh|max)\\)$"; ""; "i")
+    else
+        $m
+    end
+')
 COST_RAW=$(printf '%s' "$input" | jq -r '.cost.total_usd // empty')
 COST=""
 if [ -n "$COST_RAW" ]; then
@@ -66,9 +78,6 @@ fi
 INPUT_TOKENS=$(printf '%s' "$input" | jq -r '.context_window.total_input_tokens // 0' | format_tokens)
 OUTPUT_TOKENS=$(printf '%s' "$input" | jq -r '.context_window.total_output_tokens // 0' | format_tokens)
 CONTEXT_USED=$(printf '%s' "$input" | jq -r '(.context_window.used_percentage // 0) | round | if . < 0 then 0 elif . > 100 then 100 else . end')
-
-# Reasoning effort level ("-" when the current model does not report effort)
-EFFORT=$(printf '%s' "$input" | jq -r '.model.effort // "-"')
 
 # Quota usage percentage (converted from remaining_fraction / remaining_percentage to used %)
 RATE_5H=$(printf '%s' "$input" | jq -r '
