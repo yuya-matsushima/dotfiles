@@ -11,7 +11,7 @@ url = "https://developers.openai.com/mcp"
 
 [tui]
 vim_mode_default = true
-status_line = ["model-with-reasoning", "total-input-tokens", "total-output-tokens", "context-used"]
+status_line = ["model-with-reasoning", "total-input-tokens", "total-output-tokens", "context-used", "five-hour-limit", "weekly-limit", "project-name", "git-branch"]
 
 [sandbox_workspace_write]
 network_access = true
