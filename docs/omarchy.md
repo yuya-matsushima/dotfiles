@@ -775,7 +775,7 @@ Omarchy 4.5 の既定キーは **F9 / 右 Alt 長押し** (push-to-talk) と
 
 - リンク先に実体ファイル/ディレクトリがある場合は内容を失わないよう
   `*.bak.<timestamp>` へ退避してから symlink します。
-- `.gitconfig` は XDG 配置の `~/.config/git/config` へリンクします
+- git の設定は `.config/git/config` を `~/.config/git/config` へリンクします
   (omarchy 既定の git 設定を上書き)。4.5 でも `~/.gitconfig` が無い状態で
   `git config --list --show-origin` がこのファイルを読むことを確認済み。
 - `.tmux.conf` は Linux では XDG 配置の `~/.config/tmux/tmux.conf` へリンクします。
