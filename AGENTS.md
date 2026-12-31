@@ -112,6 +112,20 @@ VimRSetLinespacing 1.2
 - `ginit.vim` は VimScript で記述する必要があります (Lua は使用できません)
 - VimR 固有のコマンドは `VimRSetFontAndSize` と `VimRSetLinespacing` のみです
 
+### Git
+
+`~/.config/git/local` を作成すると, `.gitconfig` の末尾で自動的に読み込まれます。ディレクトリごとにアカウントを切り替える場合は, ここに `includeIf` を記述します。
+
+```gitconfig
+# 例: ~/Project/Example/ 配下だけ別の設定を読み込む
+[includeIf "gitdir:~/Project/Example/"]
+	path = ~/.config/git/example
+```
+
+**注意事項**:
+- `local` と, そこから読み込むファイルは git 管理対象外です。`$HOME/.config/git/` に直接作成し, リポジトリには追加しないでください
+- このリポジトリは公開されているため, 取引先の名前やメールアドレスをファイル, ブランチ名, コミットメッセージ, PR に書かないでください
+
 ## コミットとプルリクエスト指針
 - ブランチは用途別に `feature/<slug>`, `fix/<slug>`, `docs/<slug>`, `refactor/<slug>` を使用します。
 - コミットメッセージは履歴に倣い `feat:` や `fix:` などの種別プレフィックスを付け, 必要に応じてチケット番号を `(例: feat: add new fzf helpers (#42))` の形式で追記します。
