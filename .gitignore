@@ -18,6 +18,10 @@
 !.claude/CLAUDE.md
 !.claude/settings.example.json
 !.claude/statusline.sh
+.gemini/*
+!.gemini/antigravity-cli/
+.gemini/antigravity-cli/*
+!.gemini/antigravity-cli/statusline.sh
 .antigravitycli/
 .config/opencode/service.json
 # agents are distributed from personal-skills via `make install-agents`
