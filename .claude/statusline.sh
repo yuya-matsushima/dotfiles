@@ -1,6 +1,7 @@
 #!/bin/bash
 # Claude Code statusline script
-# Shows cost, input/output tokens, and context usage percentage
+# Line 1: model, cost, effort, input/output tokens, context usage, rate limits
+# Line 2: repository and current git branch (omitted outside a repo)
 #
 # Setup:
 #   Add the following to ~/.claude/settings.json:
@@ -32,14 +33,22 @@ INPUT_TOKENS=$(echo "$input" | jq -r '.context_window.total_input_tokens // 0' |
 OUTPUT_TOKENS=$(echo "$input" | jq -r '.context_window.total_output_tokens // 0' | format_tokens)
 CONTEXT_USED=$(echo "$input" | jq -r '.context_window.used_percentage // 0' | xargs printf "%.0f")
 
-# Read current effort level from Claude Code settings.
-# The statusline JSON payload does not expose effortLevel, so we read it
-# directly from the user's settings file (updated by /effort).
-SETTINGS_PATH="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
-if [ -f "$SETTINGS_PATH" ]; then
-    EFFORT=$(jq -r '.effortLevel // "default"' "$SETTINGS_PATH" 2>/dev/null || echo "default")
-else
-    EFFORT="default"
+# Session effort level ("-" when the current model does not support effort)
+EFFORT=$(echo "$input" | jq -r '.effort.level // "-"')
+
+# Rate limit usage (empty when Claude Code does not report the window)
+RATE_5H=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty | round')
+RATE_7D=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty | round')
+
+# Current git branch (short SHA when HEAD is detached, empty outside a repo)
+CURRENT_DIR=$(echo "$input" | jq -r '.workspace.current_dir // .cwd // "."')
+BRANCH=$(git -C "$CURRENT_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null ||
+    git -C "$CURRENT_DIR" rev-parse --short HEAD 2>/dev/null)
+
+# Repository as owner/name from the origin remote, or the top-level directory without one
+REPO=$(echo "$input" | jq -r '.workspace.repo | select(.name) | [.owner // empty, .name] | join("/")')
+if [ -z "$REPO" ]; then
+    REPO=$(basename "$(git -C "$CURRENT_DIR" rev-parse --show-toplevel 2>/dev/null)")
 fi
 
 # ANSI color codes
@@ -49,26 +58,42 @@ GREEN='\033[0;32m'
 CYAN='\033[0;36m'
 NC='\033[0m'
 
-# Color based on context usage
-if [ "${CONTEXT_USED}" -gt 80 ]; then
-    CTX_COLOR=$RED
-elif [ "${CONTEXT_USED}" -gt 60 ]; then
-    CTX_COLOR=$YELLOW
-else
-    CTX_COLOR=$GREEN
-fi
+# Color based on a usage percentage
+usage_color() {
+    if [ "$1" -gt 80 ]; then
+        echo "$RED"
+    elif [ "$1" -gt 60 ]; then
+        echo "$YELLOW"
+    else
+        echo "$GREEN"
+    fi
+}
 
 # Color based on effort level
 case "$EFFORT" in
-    high)   EFFORT_COLOR=$RED ;;
+    high | xhigh | max) EFFORT_COLOR=$RED ;;
     medium) EFFORT_COLOR=$YELLOW ;;
     low)    EFFORT_COLOR=$GREEN ;;
     *)      EFFORT_COLOR=$CYAN ;;
 esac
 
-printf "%b%s%b | \$%s | ⚡%b%s%b | IN:%s OUT:%s | %b%s%%%b\n" \
+printf "%b%s%b | \$%s | ⚡%b%s%b | IN:%s OUT:%s | %b%s%%%b" \
     "$CYAN" "$MODEL" "$NC" \
     "$COST" \
     "$EFFORT_COLOR" "$EFFORT" "$NC" \
     "$INPUT_TOKENS" "$OUTPUT_TOKENS" \
-    "$CTX_COLOR" "$CONTEXT_USED" "$NC"
+    "$(usage_color "$CONTEXT_USED")" "$CONTEXT_USED" "$NC"
+
+SEPARATOR=" | "
+if [ -n "$RATE_5H" ]; then
+    printf "%s5h:%b%s%%%b" "$SEPARATOR" "$(usage_color "$RATE_5H")" "$RATE_5H" "$NC"
+    SEPARATOR=" "
+fi
+if [ -n "$RATE_7D" ]; then
+    printf "%s7d:%b%s%%%b" "$SEPARATOR" "$(usage_color "$RATE_7D")" "$RATE_7D" "$NC"
+fi
+printf "\n"
+
+if [ -n "$BRANCH" ]; then
+    printf "%s:%b%s%b\n" "$REPO" "$CYAN" "$BRANCH" "$NC"
+fi
