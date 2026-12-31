@@ -25,7 +25,7 @@ macOS と Linux で設定が本質的に異なるものだけを `omarchy/` 配�
 - それぞれのツールの設定ファイルは `$HOME` ディレクトリに配置した際のファイル名やディレクトリ構造に基づいて配置されています。
 - git の設定は `.config/git/config` で管理し, `$HOME/.config/git/config` へリンクされます (omarchy 既定の git 設定を上書き)。`~/.gitconfig` は作りません。
 - グローバル ignore は `.config/git/ignore` で管理し, git の既定パス `$HOME/.config/git/ignore` へリンクされます (`core.excludesfile` は指定しません)。リポジトリ自身の `.gitignore` とは別物です。
-- `.zshrc.minimal` は緊急時に 1 ファイルだけで使うためのもので, 意図的に `bin/link.sh` の対象外にしています。
+- `.zshrc.minimal` はサーバー構築時に 1 ファイルだけコピーして使うためのもので, 意図的に `bin/link.sh` の対象外にしています。`~/.zsh/` や `~/.zshenv` など他のファイルに依存させず, ツールが何も入っていない Linux でもエラーなく起動する状態を保ってください (使い方はファイル冒頭を参照)。
 - Hex (音声入力) の語彙と Global モードの replacements は `hex/vocabulary.json` / `hex/replacements.json` を SSOT とし, symlink せず Hex の CLI で反映します (`settings.json` にはアプリが書き換える状態や API キーが同居するため)。`make hex_sync` で反映 (JSON に無い語彙は削除), `make hex_check` で差分確認, `make hex_export` で Hex 側の編集をリポジトリへ書き戻します。いずれも Hex の起動が必要です。
 
 ## ビルド・テスト・開発コマンド
