@@ -355,10 +355,14 @@ LINK_HOME_GIT="$WORK/link_home_git"
 mkdir -p "$LINK_HOME_GIT/.config/git"
 echo "local" > "$LINK_HOME_GIT/.config/git/ignore"
 ln -s "$REPO_ROOT/_.gitignore" "$LINK_HOME_GIT/.gitignore"
+ln -s "$REPO_ROOT/.gitconfig" "$LINK_HOME_GIT/.config/git/config"
 (cd "$REPO_ROOT" && HOME="$LINK_HOME_GIT" sh "$LINK_SH" >/dev/null)
 
 current_case="link: ~/.config/git/ignore is a symlink"
 if [ -L "$LINK_HOME_GIT/.config/git/ignore" ]; then pass; else fail "not a symlink"; fi
+
+current_case="link: 旧配置を指す ~/.config/git/config は張り直される"
+if [ "$LINK_HOME_GIT/.config/git/config" -ef "$REPO_ROOT/.config/git/config" ]; then pass; else fail "not relinked"; fi
 
 current_case="link: 既存の ~/.config/git/ignore は退避される"
 if ls "$LINK_HOME_GIT/.config/git/ignore.bak."* >/dev/null 2>&1; then pass; else fail "no backup created"; fi

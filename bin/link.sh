@@ -23,7 +23,7 @@ TARGETS=( \
          ".gemrc" \
          ".config/mise/config.toml" \
          ".config/skills/skills.json" \
-         ".gitconfig" \
+         ".config/git/config" \
          ".config/git/ignore" \
          ".tmux" \
          ".tmux.conf" \
@@ -173,9 +173,6 @@ do
   fi
 
   DEST=$HOME/$TARGET
-  if [ "$TARGET" = ".gitconfig" ]; then
-    DEST=$HOME/.config/git/config
-  fi
 
   # tmux 3.7 以降は ~/.tmux.conf と ~/.config/tmux/tmux.conf の両方を読み, XDG 側が
   # 後に適用されるため, omarchy 既定を上書きするには XDG 側に置く必要がある。

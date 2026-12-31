@@ -60,7 +60,7 @@ nvim --headless "+checkhealth" +qa
 ### 設計原則
 
 - 各設定ファイルは `$HOME` に配置した際のパス構造に基づいて整理されている。
-- **例外**: `.gitconfig` は `~/.config/git/config` へリンクされる。グローバル ignore は `.config/git/ignore` で管理する。
+- git の設定は `.config/git/config`、グローバル ignore は `.config/git/ignore` で管理する。
 
 ### ローカル設定ファイル
 
