@@ -1,6 +1,6 @@
 #!/bin/sh
 # Antigravity CLI statusline script
-# Line 1: model, cost (if reported), effort, input/output tokens, context usage, quota usage
+# Line 1: mode, model, cost (if reported), effort, input/output tokens, context usage, quota usage
 # Line 2: repository and current git branch (omitted outside a repo)
 #
 # Setup:
@@ -43,6 +43,7 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 GREEN='\033[0;32m'
 CYAN='\033[0;36m'
+GRAY='\033[0;90m'
 NC='\033[0m'
 
 # Color based on a usage percentage
@@ -173,6 +174,17 @@ if [ -n "$BRANCH" ]; then
     fi
 fi
 
+# Execution mode from Shift+Tab (omitted when in "default" mode)
+MODE=$(printf '%s' "$input" | jq -r '(.cycle_mode // "default") | if . == "" then "default" else . end')
+
+# Color based on execution mode
+case "$MODE" in
+    plan)         MODE_COLOR=$CYAN ;;
+    auto)         MODE_COLOR=$YELLOW ;;
+    accept-edits) MODE_COLOR=$GREEN ;;
+    *)            MODE_COLOR=$GRAY ;;
+esac
+
 # Color based on effort level
 case "$EFFORT" in
     high | xhigh | max) EFFORT_COLOR=$RED ;;
@@ -181,7 +193,7 @@ case "$EFFORT" in
     *)      EFFORT_COLOR=$CYAN ;;
 esac
 
-printf '%b%s%b' "$CYAN" "$MODEL" "$NC"
+printf '%b%s%b | %b%s%b' "$MODE_COLOR" "$MODE" "$NC" "$CYAN" "$MODEL" "$NC"
 if [ -n "$COST" ]; then
     printf ' | $%s' "$COST"
 fi
@@ -205,7 +217,7 @@ printf '\n'
 
 if [ -n "$BRANCH" ]; then
     if [ -n "$REPO" ]; then
-        printf '%s:%b%s%b\n' "$REPO" "$CYAN" "$BRANCH" "$NC"
+        printf '%b%s%b:%b%s%b\n' "$GRAY" "$REPO" "$NC" "$CYAN" "$BRANCH" "$NC"
     else
         printf '%b%s%b\n' "$CYAN" "$BRANCH" "$NC"
     fi
