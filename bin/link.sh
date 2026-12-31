@@ -58,6 +58,7 @@ TARGETS=( \
          ".claude/hooks" \
          ".claude/CLAUDE.md" \
          ".claude/statusline.sh" \
+         ".gemini/antigravity-cli/statusline.sh" \
          ".codex/AGENTS.md" \
          ".codex/hooks" \
          ".agents/hooks" \
