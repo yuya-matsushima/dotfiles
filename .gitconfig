@@ -50,3 +50,6 @@
 	sslVerify = true
 [init]
 	defaultBranch = main
+# マシン固有の設定 (git 管理外)。後勝ちのため末尾に置く。ファイルが無ければ無視される
+[include]
+	path = ~/.config/git/local
