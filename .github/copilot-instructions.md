@@ -69,7 +69,6 @@ nvim --headless "+checkhealth" +qa
 
 - **Vim**: `~/.vimrc_local` (VimScript)
 - **Neovim**: `~/.nvim_local.lua` (Lua のみ、VimScript 不可)
-- **VimR**: `~/.ginit_local.vim` (VimScript のみ)
 - **環境変数**: `.envrc` (Git 管理外、`envrc.template` をテンプレートとして使用)
 
 これらのファイルはローカル環境専用であり、Git 管理対象外です。
