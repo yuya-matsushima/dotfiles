@@ -350,6 +350,28 @@ if [ -L "$LINK_HOME_CONFLICT/.codex/hooks" ]; then pass; else fail "not a symlin
 current_case="link: 既存ディレクトリ配下にネストした symlink を作らない"
 if [ ! -L "$LINK_HOME_CONFLICT/.codex/hooks/hooks" ]; then pass; else fail "nested symlink created"; fi
 
+# グローバル ignore は ~/.config/git/ignore へ link し, 旧配置の ~/.gitignore は掃除する
+LINK_HOME_GIT="$WORK/link_home_git"
+mkdir -p "$LINK_HOME_GIT/.config/git"
+echo "local" > "$LINK_HOME_GIT/.config/git/ignore"
+ln -s "$REPO_ROOT/_.gitignore" "$LINK_HOME_GIT/.gitignore"
+(cd "$REPO_ROOT" && HOME="$LINK_HOME_GIT" sh "$LINK_SH" >/dev/null)
+
+current_case="link: ~/.config/git/ignore is a symlink"
+if [ -L "$LINK_HOME_GIT/.config/git/ignore" ]; then pass; else fail "not a symlink"; fi
+
+current_case="link: 既存の ~/.config/git/ignore は退避される"
+if ls "$LINK_HOME_GIT/.config/git/ignore.bak."* >/dev/null 2>&1; then pass; else fail "no backup created"; fi
+
+current_case="link: 旧配置の ~/.gitignore リンクは削除される"
+if [ ! -L "$LINK_HOME_GIT/.gitignore" ]; then pass; else fail "still a symlink"; fi
+
+# 利用者が自分で置いた ~/.gitignore には触らない
+echo "mine" > "$LINK_HOME_GIT/.gitignore"
+(cd "$REPO_ROOT" && HOME="$LINK_HOME_GIT" sh "$LINK_SH" >/dev/null)
+current_case="link: 実ファイルの ~/.gitignore は残す"
+if [ -f "$LINK_HOME_GIT/.gitignore" ]; then pass; else fail "removed"; fi
+
 # ------------------------------------------------------------------
 # 集計
 # ------------------------------------------------------------------

@@ -24,7 +24,7 @@ TARGETS=( \
          ".config/mise/config.toml" \
          ".config/skills/skills.json" \
          ".gitconfig" \
-         "_.gitignore" \
+         ".config/git/ignore" \
          ".tmux" \
          ".tmux.conf" \
          ".vim" \
@@ -173,10 +173,6 @@ do
   fi
 
   DEST=$HOME/$TARGET
-  if [[ ${TARGET:0:2} == "_." ]]; then
-    DEST=$HOME/${TARGET:1}
-  fi
-
   if [ "$TARGET" = ".gitconfig" ]; then
     DEST=$HOME/.config/git/config
   fi
@@ -220,6 +216,18 @@ do
     fi
   fi
 done
+
+# 旧配置 (~/.gitignore -> _.gitignore) の残存リンクを掃除する。
+# グローバル ignore は ~/.config/git/ignore (git の既定パス) へ移した。
+LEGACY_GITIGNORE=$HOME/.gitignore
+if [ -L "$LEGACY_GITIGNORE" ]; then
+  case "$(readlink "$LEGACY_GITIGNORE")" in
+    */_.gitignore)
+      echo "unlink (legacy): $LEGACY_GITIGNORE"
+      unlink "$LEGACY_GITIGNORE"
+      ;;
+  esac
+fi
 
 # skills.sh は manifest と同じ ~/.config/skills 配下から実行できるように link する。
 # グローバルの mise タスク ($HOME からでも実行可能) がこのパスを呼ぶ。

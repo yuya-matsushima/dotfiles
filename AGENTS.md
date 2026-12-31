@@ -23,8 +23,9 @@ macOS と Linux で設定が本質的に異なるものだけを `omarchy/` 配�
 - 環境変数テンプレートは `envrc.template` にあり, 機密値は Git 管理外のローカル `.envrc` へ記録します。
 - `tmp/` や `feature/` は作業用ディレクトリです。生成物や個人設定はコミット対象から除外してください。
 - それぞれのツールの設定ファイルは `$HOME` ディレクトリに配置した際のファイル名やディレクトリ構造に基づいて配置されています。
-- 例外として `_.gitignore` は Symbolic link 作成時に `.gitignore` としてリンクされます。
-- `.gitconfig` は XDG 配置の `$HOME/.config/git/config` へリンクされます (omarchy 既定の git 設定を上書き)。
+- グローバル ignore は `.config/git/ignore` で管理し, git の既定パス `$HOME/.config/git/ignore` へリンクされます (`core.excludesfile` は指定しません)。リポジトリ自身の `.gitignore` とは別物です。
+- `.zshrc.minimal` は緊急時に 1 ファイルだけで使うためのもので, 意図的に `bin/link.sh` の対象外にしています。
+- 例外として `.gitconfig` は XDG 配置の `$HOME/.config/git/config` へリンクされます (omarchy 既定の git 設定を上書き)。
 - Hex (音声入力) の語彙と Global モードの replacements は `hex/vocabulary.json` / `hex/replacements.json` を SSOT とし, symlink せず Hex の CLI で反映します (`settings.json` にはアプリが書き換える状態や API キーが同居するため)。`make hex_sync` で反映 (JSON に無い語彙は削除), `make hex_check` で差分確認, `make hex_export` で Hex 側の編集をリポジトリへ書き戻します。いずれも Hex の起動が必要です。
 
 ## ビルド・テスト・開発コマンド
@@ -40,7 +41,7 @@ macOS と Linux で設定が本質的に異なるものだけを `omarchy/` 配�
 ## コーディングスタイルと命名規則
 - スクリプトは `/bin/sh` シバンと `set -e` を基本とし, 四スペースインデントを推奨します。
 - ファイル名は小文字 + アンダースコアで統一し, コマンド名は動作を端的に表す (例: `mac.sh`, `link.sh`) ようにします。
-- シンボリックリンク時のリネームが必要な場合は `_.gitignore` のように先頭アンダースコアで表現し, リンク後の実ファイル名を推測しやすくします。
+- シンボリックリンク時に配置先を変える必要がある場合は, `bin/link.sh` に `DEST` の分岐を追加し, 理由をコメントで残します。
 
 ## テスト方針
 - 新規スクリプトは `sh -n bin/<script>.sh` で文法チェックし, `make <target>` による実行検証を行います。

@@ -60,8 +60,7 @@ nvim --headless "+checkhealth" +qa
 ### 設計原則
 
 - 各設定ファイルは `$HOME` に配置した際のパス構造に基づいて整理されている。
-- **例外**: `_.gitignore` は Symbolic link 作成時に `.gitignore` としてリンクされる（先頭 `_` はリネーム規則）。
-- Submodule を含むため、クローン時は `git clone --recursive` または `git submodule update --init --recursive` を実行。
+- **例外**: `.gitconfig` は `~/.config/git/config` へリンクされる。グローバル ignore は `.config/git/ignore` で管理する。
 
 ### ローカル設定ファイル
 
