@@ -29,10 +29,6 @@ macOS と Linux で設定が本質的に異なるものだけを `omarchy/` 配�
 
 ## ビルド・テスト・開発コマンド
 - `make help` : サポートされるターゲットと概要を一覧表示します。
-- `make setup` : 本機用フルセットアップ (Homebrew, アプリ, シンボリックリンク, mise 一式) を実行します。
-- `make setup_develop` : 開発機向けの軽量構成を導入します。
-- `make omarchy` : Linux (Omarchy / Arch) 向けにパッケージ導入・zsh 化・シンボリックリンクを実行します。
-- `make link` / `make unlink` : `$HOME` 配下へシンボリックリンクを張る／解除します。
 - `make mise_upgrade` : mise 管理のツールを最新化します。(`--bump` は `node = "lts"` を LTS でない最新版に書き換えるため使いません)
 
 ## Skill の利用
@@ -60,57 +56,8 @@ macOS と Linux で設定が本質的に異なるものだけを `omarchy/` 配�
 
 マシン固有の設定や dotfiles リポジトリで管理したくない設定は, ローカル設定ファイルで管理できます。
 
-### Vim
-
-`~/.vimrc_local` を作成すると, `.vimrc` の読み込み後に自動的に source されます。
-
-```vim
-" 例: マシン固有のキーマップ
-nnoremap <leader>local :echo "Local setting"<CR>
-```
-
-### Neovim
-
-`~/.nvim_local.lua` を作成すると, `init.lua` の読み込み後に自動的に実行されます。
-
-```lua
--- 例: オプションの上書き
-local opt = vim.opt
-opt.number = false
-
--- 例: カスタムキーマップ
-local map = vim.keymap.set
-map('n', '<leader>local', ':echo "Local setting"<CR>', { noremap = true })
-
--- 例: オートコマンド
-local autocmd = vim.api.nvim_create_autocmd
-autocmd('BufWritePre', {
-  pattern = '*.custom',
-  callback = function()
-    -- カスタム処理
-  end,
-})
-```
-
-**注意事項**:
-- これらのファイルはローカル環境専用であり, git 管理対象外です
-- `.nvim_local.lua` は Lua 構文で記述する必要があります (VimScript は使用できません)
-- プラグインの追加は lazy.nvim の仕組み上困難です (既存プラグインの設定上書きは可能)
-
-### VimR
-
-`~/.ginit_local.vim` を作成すると, `ginit.vim` の読み込み後に自動的に source されます。
-
-```vim
-" 例: VimR 固有のフォント設定
-VimRSetFontAndSize "SF Mono", 16
-VimRSetLinespacing 1.2
-```
-
-**注意事項**:
-- VimR は Neovim の GUI クライアントのため, `~/.config/nvim/init.lua` の設定を共有します
-- `ginit.vim` は VimScript で記述する必要があります (Lua は使用できません)
-- VimR 固有のコマンドは `VimRSetFontAndSize` と `VimRSetLinespacing` のみです
+- Vim は `~/.vimrc_local`, Neovim は `~/.nvim_local.lua` (Lua のみ) に記述します。いずれも git 管理対象外です。
+- `~/.nvim_local.lua` でのプラグイン追加は lazy.nvim の仕組み上困難です (既存プラグインの設定上書きは可能)。
 
 ### Git
 
