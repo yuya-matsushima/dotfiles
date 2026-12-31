@@ -1,37 +1,89 @@
-[ -n "$ZSH_PROFILE" ] && zmodload zsh/zprof && zprof
-export LANG=ja_JP.UTF-8
-case ${UID} in
-0)
-    LANG=C
-    ;;
-esac
+# サーバー構築時に 1 ファイルだけで使う zsh 設定
+#
+# 使い方 (サーバー側に既存の ~/.zshrc があれば先に退避する):
+#   scp .zshrc.minimal <server>:~/.zshrc
+#   chsh -s "$(command -v zsh)"    # サーバー側でログインシェルを zsh にする場合
+#
+# 方針:
+# - このファイル以外 (~/.zsh/, ~/.zshenv, プラグイン) に依存しない
+# - 外部ツールは入っているときだけ使う。何も入っていない初期状態でもエラーを出さない
+# - 手元の Mac では使わないため bin/link.sh の対象外。サーバー固有の設定は ~/.zshrc_local に書く
 
-local zshrc_path=$HOME/.zshrc.minimal
-[ -L $zshrc_path ] && local zshrc_path=$(readlink $HOME/.zshrc.minimal)
+[[ -n "$ZSH_PROFILE" ]] && zmodload zsh/zprof && zprof
 
-if [ ! -e $HOME/.zshrc.minimal.zwc ] || [ $zshrc_path -nt $HOME/.zshrc.minimal.zwc ]; then
-  zcompile $HOME/.zshrc.minimal
-  [ -n "$DEBUG_ZSHRC" ] && echo "compiled the \$HOME/.zshrc.minimal file.: .zshrc.minimal is changed"
+# ============================================================
+# 環境変数
+# ============================================================
+
+typeset -U path fpath
+
+# 一般ユーザーの PATH に sbin が無いディストリビューション (Debian 等) がある。
+# ~/.local/bin は mise や uv の既定のインストール先。
+path=($HOME/.local/bin(N-/) $path /usr/local/sbin(N-/) /usr/sbin(N-/) /sbin(N-/))
+
+# 未生成のロケールを指定すると perl や apt が警告を出すため, 使えるものだけを選ぶ。
+# root は日本語ロケールにしない (ログやエラーメッセージを英語のまま扱う)。
+() {
+  local -a wants=(ja_JP.UTF-8 C.UTF-8 en_US.UTF-8)
+  (( UID == 0 )) && wants=(C.UTF-8 en_US.UTF-8)
+  local -a haves=(${(f)"$(locale -a 2>/dev/null)"})
+  # locale -a は ja_JP.utf8 のように表記が揺れるため, 小文字化しハイフンを除いて比べる
+  haves=(${${(L)haves}//-/})
+  local want
+  for want in $wants; do
+    if (( ${haves[(Ie)${${(L)want}//-/}]} )); then
+      export LANG=$want
+      return
+    fi
+  done
+  export LANG=C.UTF-8
+}
+
+# 接続元の端末 (xterm-ghostty 等) の terminfo がサーバーに無いと, 表示やキー入力が崩れる
+zmodload zsh/terminfo 2>/dev/null
+if [[ "$TERM" != dumb && -z "${terminfo[cup]}" ]]; then
+  export TERM=xterm-256color
 fi
 
-[ -f $HOME/.zshenv ] && source $HOME/.zshenv
+if (( $+commands[nvim] )); then
+  export EDITOR=nvim
+elif (( $+commands[vim] )); then
+  export EDITOR=vim
+else
+  export EDITOR=vi
+fi
 
-autoload colors && colors
+if (( $+commands[less] )); then
+  export PAGER=less
+  export LESS='-F -X -R'
+  if [[ "$TERM" != dumb ]]; then
+    # man の色付け
+    export LESS_TERMCAP_mb=$'\E[01;31m'
+    export LESS_TERMCAP_md=$'\E[01;34m'
+    export LESS_TERMCAP_me=$'\E[0m'
+    export LESS_TERMCAP_se=$'\E[0m'
+    export LESS_TERMCAP_so=$'\E[01;44;33m'
+    export LESS_TERMCAP_ue=$'\E[0m'
+    export LESS_TERMCAP_us=$'\E[01;32m'
+  fi
+fi
 
-case ${UID} in
-0)
-    PROMPT="%{${fg[cyan]}%}$(echo ${HOST%%.*} | tr '[a-z]' '[A-Z]') %B%{${fg[red]}%}%30<~<%/%%%{${reset_color}%}%b "
-    PROMPT2="%B%{${fg[red]}%}%_#%{${reset_color}%}%b "
-    SPROMPT="%B%{${fg[white]}%}%r is correct? [n,y,a,e]:%{${reset_color}%}%b "
-    ;;
-*)
-    PROMPT="%{${fg[cyan]}%}%30<~<%/%%%{${reset_color}%} "
-    PROMPT2="%{${fg[red]}%}%_%%%{${reset_color}%} "
-    SPROMPT="%{${fg[red]}%}%r is correct? [n,y,a,e]:%{${reset_color}%} "
-    [ -n "${REMOTEHOST}${SSH_CONNECTION}" ] &&
-        PROMPT="%{${fg[red]}%}$(echo ${HOST%%.*} | tr '[a-z]' '[A-Z]') ${PROMPT}"
-    ;;
-esac
+# ============================================================
+# プロンプト
+# ============================================================
+
+# 操作先を取り違えないよう, ユーザー名とホスト名を常に出す (sudo -i 後も出る)。root は赤。
+if (( UID == 0 )); then
+  PROMPT="%B%F{red}%n@${(U)HOST%%.*}%f%b %F{cyan}%30<~<%/%<<%f%B%F{red}%#%f%b "
+else
+  PROMPT="%F{green}%n@${(U)HOST%%.*}%f %F{cyan}%30<~<%/%<<%#%f "
+fi
+PROMPT2="%F{red}%_%#%f "
+SPROMPT="%F{red}%r is correct? [n,y,a,e]:%f "
+
+# ============================================================
+# オプションとキーバインド
+# ============================================================
 
 setopt auto_cd
 setopt auto_pushd
@@ -48,125 +100,124 @@ bindkey '\e\e' vi-cmd-mode
 bindkey '^a' beginning-of-line
 bindkey '^e' end-of-line
 
-autoload history-search-end
+autoload -Uz history-search-end
 zle -N history-beginning-search-backward-end history-search-end
 zle -N history-beginning-search-forward-end history-search-end
-bindkey "^p" history-beginning-search-backward-end
-bindkey "^n" history-beginning-search-forward-end
-bindkey "\e[Z" reverse-menu-complete
+bindkey '^p' history-beginning-search-backward-end
+bindkey '^n' history-beginning-search-forward-end
+bindkey '\e[Z' reverse-menu-complete
 
-# history
-HISTFILE=${HOME}/.zsh_history
+# ============================================================
+# 履歴
+# ============================================================
+
+HISTFILE=$HOME/.zsh_history
 HISTSIZE=250000
 SAVEHIST=250000
 setopt hist_ignore_dups
+setopt hist_ignore_space    # 先頭に空白を付けたコマンドは残さない (パスワード等を打つとき用)
 setopt share_history
 
-autoload bashcompinit && bashcompinit
-autoload -Uz compinit && compinit -u
+# ============================================================
+# 補完
+# ============================================================
+
+# -i: 他のユーザーが書き換えられる補完ファイルは, 確認を出さずに無視する (root で使うため)
+autoload -Uz compinit && compinit -i
+autoload -Uz bashcompinit && bashcompinit
 setopt complete_aliases
-autoload zed
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
 
-## alias
-setopt complete_aliases     # aliased ls needs if file/dir completions work
+export LSCOLORS=exfxcxdxbxegedabagacad
+export LS_COLORS='di=34:ln=35:so=32:pi=33:ex=31:bd=46;34:cd=43;34:su=41;30:sg=46;30:tw=42;30:ow=43;30'
+zstyle ':completion:*' list-colors 'di=34' 'ln=35' 'so=32' 'ex=31' 'bd=46;34' 'cd=43;34'
 
-case "${OSTYPE}" in
-freebsd*|darwin*)
-    if (( $+commands[eza] )); then
-      alias ls="eza --time-style=long-iso"
-      alias la="eza -a --time-style=long-iso"
-      alias ll="eza -l --time-style=long-iso"
-      alias lt="eza --sort=modified --time-style=long-iso"
-    else
-      alias ls="ls -G -w"
-      alias la="ls -a"
-      alias ll="ls -l"
-      alias lt="ls -t"
-    fi
-    ;;
-linux*)
-    if (( $+commands[eza] )); then
-      alias ls="eza --time-style=long-iso"
-      alias la="eza -a --time-style=long-iso"
-      alias ll="eza -l --time-style=long-iso"
-      alias lt="eza --sort=modified --time-style=long-iso"
-    else
-      alias ls="ls --color"
-      alias la="ls -a"
-      alias ll="ls -l"
-      alias lt="ls -t"
-    fi
-    ;;
-esac
+# ============================================================
+# エイリアス
+# ============================================================
+
+if (( $+commands[eza] )); then
+  alias ls="eza --time-style=long-iso"
+  alias la="eza -a --time-style=long-iso"
+  alias ll="eza -l --time-style=long-iso"
+  alias lt="eza --sort=modified --time-style=long-iso"
+else
+  # --color=auto: パイプやリダイレクトの先には色のエスケープを混ぜない
+  case "$OSTYPE" in
+  freebsd*|darwin*) alias ls="ls -G" ;;
+  *)                alias ls="ls --color=auto" ;;
+  esac
+  alias la="ls -a"
+  alias ll="ls -l"
+  alias lt="ls -t"
+fi
 alias l="ls"
 alias j="jobs -l"
+
+if (( $+commands[nvim] )); then
+  alias vi="nvim"
+  alias ni="nvim"
+elif (( $+commands[vim] )); then
+  alias vi="vim"
+fi
+# .vimrc.minimal も一緒に持ってきた場合だけ使える
+[[ -f "$HOME/.vimrc.minimal" ]] && alias tinyvim='vim -u "$HOME/.vimrc.minimal"'
+
 if (( $+commands[erd] )); then
   alias tree='erd --color=auto'
   alias treeless='erd --color=force | less -R'
 fi
 (( $+commands[rg] )) && alias rgless='rg --pcre2 --pretty --context 2 --no-heading --color=always'
 (( $+commands[colordiff] )) && alias diff="colordiff -u"
-(( $+commands[delta] )) && alias gitdiff="git diff --no-index"
-(( $+commands[mise] )) && eval "$(mise activate zsh)"
-(( $+commands[awsume] )) && alias awsume="source awsume"
-(( $+commands[direnv] )) && eval "$(direnv hook zsh)"
-# zoxide: 非対話シェル (Claude Code 等) での __zoxide_z エラーを回避するため対話シェルでのみ初期化
-[[ $- == *i* ]] && (( $+commands[zoxide] )) && eval "$(zoxide init zsh --cmd cd)"
-# Use GNU grep if available (for personal use only)
-(( $+commands[ggrep] )) && alias ggrep="$HOMEBREW_PREFIX/bin/ggrep"
-if (( $+commands[git] )); then
-  alias root_path='git rev-parse --show-toplevel 2>/dev/null || echo .'
-  alias root='cd $(root_path)'
-fi
-(( $+commands[mo] )) && alias mog='git rev-parse --show-toplevel >/dev/null 2>&1 || { echo "Error: not in git repository" >&2; false; } && mo --target="$(basename "$(root_path)")"'
-if (( $+commands[go] )); then
-  export GOPATH=$(go env GOPATH)
-  export GOBIN=${GOPATH}/bin
-fi
-(( $+commands[kubectl] )) && source <(kubectl completion zsh 2>/dev/null) 2>/dev/null
-(( $+commands[codex] )) && source <(codex completion zsh 2>/dev/null) 2>/dev/null
-(( $+commands[qr] )) && alias qr="qrencode -t UTF8"
-(( $+commands[uv] )) && eval "$(uv generate-shell-completion zsh 2>/dev/null)" 2>/dev/null
-if (( $+commands[nvim] )); then
-  alias ni="nvim"
-  alias vi="nvim"
-fi
-# Use local claude installation if available
-[[ -x "$HOME/.claude/local/claude" ]] && alias claude="$HOME/.claude/local/claude"
-# tinyvim: vim with minimal configuration
-if [[ -f "$HOME/.vimrc.minimal" || -L "$HOME/.vimrc.minimal" ]]; then
-  alias tinyvim='vim -u "$HOME/.vimrc.minimal"'
-fi
-# tealdeer: tldr client
 (( $+commands[tldr] )) && alias tldr="tldr --language=en"
-if (( $+commands[fzf] )); then
-  source <(fzf --zsh 2>/dev/null) 2>/dev/null || true
-fi
 (( $+commands[lazygit] )) && alias lg='lazygit'
+if (( $+commands[git] )); then
+  alias gitdiff="git diff --no-index"
+  alias root_path='git rev-parse --show-toplevel 2>/dev/null || echo .'
+  alias root='cd "$(root_path)"'
+fi
 
-case "${TERM}" in
-screen)
-    TERM=xterm
-    ;;
-screen-256color)
-    TERM=xterm-256color
-    ;;
-esac
+# ============================================================
+# 外部ツール連携
+# ============================================================
 
-case "${TERM}" in
-xterm*|tmux*|screen*|alacritty*)
-    export LSCOLORS=exfxcxdxbxegedabagacad
-    export LS_COLORS='di=34:ln=35:so=32:pi=33:ex=31:bd=46;34:cd=43;34:su=41;30:sg=46;30:tw=42;30:ow=43;30'
-    zstyle ':completion:*' list-colors 'di=34' 'ln=35' 'so=32' 'ex=31' 'bd=46;34' 'cd=43;34'
-    ;;
-esac
+# mise で入れたツールを後続の判定で見つけられるよう, 最初に有効化する
+if (( $+commands[mise] )); then
+  eval "$(mise activate zsh)"
+  # activate だけでは次のプロンプトまで PATH に入らないため, ここで一度反映する
+  eval "$(mise hook-env -s zsh 2>/dev/null)"
+fi
+(( $+commands[direnv] )) && eval "$(direnv hook zsh)"
+(( $+commands[zoxide] )) && eval "$(zoxide init zsh --cmd cd)"
+(( $+commands[kubectl] )) && eval "$(kubectl completion zsh 2>/dev/null)"
+(( $+commands[uv] )) && eval "$(uv generate-shell-completion zsh 2>/dev/null)"
+(( $+commands[aws_completer] )) && complete -C aws_completer aws
+(( $+commands[terraform] )) && complete -C terraform terraform
 
+# 端末なしの起動 (zsh -i -c 等) では fzf のスクリプトが zle の警告を出すため, stderr を捨てる
+if (( $+commands[fzf] )); then
+  () {
+    # fzf --zsh は 0.48 以降。古い版ではパッケージ同梱のスクリプトを読む
+    local init file
+    if init=$(fzf --zsh 2>/dev/null); then
+      eval "$init" 2>/dev/null
+      return
+    fi
+    for file in \
+      /usr/share/doc/fzf/examples/{key-bindings,completion}.zsh \
+      /usr/share/fzf/{key-bindings,completion}.zsh \
+      /usr/share/fzf/shell/key-bindings.zsh
+    do
+      [[ -r "$file" ]] && source "$file" 2>/dev/null
+    done
+  }
+fi
+
+# 3 秒以上かかったコマンドの実行時間を表示する
 REPORTTIME=3
 
-[ -f $HOME/.zsh/mise_completion.zsh ] && source $HOME/.zsh/mise_completion.zsh
-(( $+commands[less] )) && source $HOME/.zsh/config/less.zsh
+[[ -f "$HOME/.zshrc_local" ]] && source "$HOME/.zshrc_local"
 
-[ -f $HOME/.zshrc_local ] && source $HOME/.zshrc_local
-
-[ -n "$ZSH_PROFILE" ] && zprof | less
+[[ -n "$ZSH_PROFILE" ]] && zprof | less
+# 直前の条件式が偽でも, 起動直後の $? を 0 にする
+true
