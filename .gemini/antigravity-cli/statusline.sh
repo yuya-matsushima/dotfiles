@@ -1,6 +1,6 @@
 #!/bin/sh
 # Antigravity CLI statusline script
-# Line 1: mode, model, cost (if reported), effort, input/output tokens, context usage, quota usage
+# Line 1: model, cost (if reported), effort, input/output tokens, context usage, quota usage, mode
 # Line 2: repository and current git branch (omitted outside a repo)
 #
 # Setup:
@@ -193,7 +193,7 @@ case "$EFFORT" in
     *)      EFFORT_COLOR=$CYAN ;;
 esac
 
-printf '%b%s%b | %b%s%b' "$MODE_COLOR" "$MODE" "$NC" "$CYAN" "$MODEL" "$NC"
+printf '%b%s%b' "$CYAN" "$MODEL" "$NC"
 if [ -n "$COST" ]; then
     printf ' | $%s' "$COST"
 fi
@@ -213,7 +213,7 @@ fi
 if [ -z "$RATE_5H" ] && [ -z "$RATE_7D" ] && [ -n "$RATE_FALLBACK" ]; then
     printf '%sq:%b%s%%%b' "$SEPARATOR" "$(usage_color "$RATE_FALLBACK")" "$RATE_FALLBACK" "$NC"
 fi
-printf '\n'
+printf ' | %b%s%b\n' "$MODE_COLOR" "$MODE" "$NC"
 
 if [ -n "$BRANCH" ]; then
     if [ -n "$REPO" ]; then
