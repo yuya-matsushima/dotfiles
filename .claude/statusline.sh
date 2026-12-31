@@ -1,6 +1,7 @@
 #!/bin/bash
 # Claude Code statusline script
-# Shows cost, input/output tokens, and context usage percentage
+# Shows model, cost, effort, input/output tokens, context usage percentage,
+# and the current git branch
 #
 # Setup:
 #   Add the following to ~/.claude/settings.json:
@@ -42,6 +43,11 @@ else
     EFFORT="default"
 fi
 
+# Current git branch (short SHA when HEAD is detached, empty outside a repo)
+CURRENT_DIR=$(echo "$input" | jq -r '.workspace.current_dir // .cwd // "."')
+BRANCH=$(git -C "$CURRENT_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null ||
+    git -C "$CURRENT_DIR" rev-parse --short HEAD 2>/dev/null)
+
 # ANSI color codes
 RED='\033[0;31m'
 YELLOW='\033[1;33m'
@@ -66,9 +72,15 @@ case "$EFFORT" in
     *)      EFFORT_COLOR=$CYAN ;;
 esac
 
-printf "%b%s%b | \$%s | ⚡%b%s%b | IN:%s OUT:%s | %b%s%%%b\n" \
+printf "%b%s%b | \$%s | ⚡%b%s%b | IN:%s OUT:%s | %b%s%%%b" \
     "$CYAN" "$MODEL" "$NC" \
     "$COST" \
     "$EFFORT_COLOR" "$EFFORT" "$NC" \
     "$INPUT_TOKENS" "$OUTPUT_TOKENS" \
     "$CTX_COLOR" "$CONTEXT_USED" "$NC"
+
+# Keep the branch last so a long name never pushes the other fields off screen
+if [ -n "$BRANCH" ]; then
+    printf " | %b%s%b" "$CYAN" "$BRANCH" "$NC"
+fi
+printf "\n"
