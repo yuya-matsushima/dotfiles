@@ -285,6 +285,9 @@ export KWSK_BOARD_MODEL=claude/sonnet
 # Claude Code の画像プレビューを有効にする (リモートの Rex でも同じ)
 [[ "$TERM_PROGRAM" == "rex" ]] && export CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1
 
+# OpenCode は Rex の通知方式を判定できないため指定する
+[[ "$TERM_PROGRAM" == "rex" ]] && export OPENTUI_NOTIFICATION_PROTOCOL=osc777
+
 ## local configuration
 [ -f $HOME/.zshrc_local ] && source $HOME/.zshrc_local
 
