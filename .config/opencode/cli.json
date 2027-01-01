@@ -7,8 +7,8 @@
     "acceleration": true
   },
   "attention": {
-    "enabled": true,
-    "sound": true,
+    "notifications": false,
+    "sound": false,
     "volume": 0.4
   },
   "diffs": {
