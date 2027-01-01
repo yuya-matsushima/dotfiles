@@ -11,17 +11,10 @@
 #   無く, Rex の完了通知だけでは何が終わったのか分からないため。
 #
 # 備考:
-#   - 名前だけの完了通知と二重になるため, Rex の Settings > Notifications >
-#     Program Activity で Done の通知だけをオフにし, System Notifications の
-#     Terminal notifications をオンにして使う。
-#   - Rex 以外のターミナルでは何もしない。tmux を挟む場合も, 通知が Rex に
-#     届かない可能性があるため何もしない。
+#   - Rex 側で必要な設定は README を参照。
+#   - tmux を挟むと通知が Rex に届かない可能性があるため, その場合は何もしない。
 #   - hook は端末に直接書き込めないので, エスケープシーケンス (OSC 777) を
 #     terminalSequence で返し, Claude Code に出力してもらう。
-#   - 通知は補助機能なので, 失敗しても何も出さず exit 0 で終える。
-#
-# 入力:
-#   stdin に Claude Code から hook 用の JSON。last_assistant_message と cwd を参照。
 # ============================================================================
 
 set -eu
@@ -30,7 +23,6 @@ set -eu
 [ -z "${TMUX:-}" ] || exit 0
 
 # 制御文字はシーケンスを壊し, ; は OSC 777 の区切りと衝突するため置き換える。
-# Markdown の記号 (* ` #) は通知では読みにくいだけなので取り除く。
 jq -c '
     def clean: gsub("[[:cntrl:]]+"; " ") | gsub(";"; "；");
     def shorten($n): if length > $n then .[0:$n] + "…" else . end;

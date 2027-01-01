@@ -3,10 +3,6 @@
 # test-notify-rex.sh
 #
 # 回帰テスト: .claude/hooks/notify-rex.sh
-#   - Rex の中では, 応答の冒頭を本文に入れた OSC 777 を返す
-#   - 改行・制御文字・; でシーケンスが壊れない
-#   - Rex 以外と, Rex の中の tmux では何も出さない
-#   - 入力が壊れていても何も出さず, 終了コードは 0
 #
 # 依存: sh (POSIX), jq
 # 実行: sh bin/tests/test-notify-rex.sh
