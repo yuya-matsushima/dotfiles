@@ -100,6 +100,17 @@ Claude Code / Codex / OpenCode が右ペイン (幅 40%) に並びます。も�
 `uv` が必要です。実装は `.zsh/bin/kwsk-board/`, テストは
 `uv run --script .zsh/bin/kwsk-board/test_kwsk_board.py` で実行します。
 
+### Rex の通知に内容を表示する
+
+Claude Code の完了と Codex の状態報告には本文が無く, Rex の通知はセッション名などだけになります。
+応答の内容も表示するため, 次の方法で本文付きの通知を送ります。
+
+- Claude Code: Stop hook の `.claude/hooks/notify-rex.sh` が応答の冒頭を送ります (`make agent_hooks` で登録)。
+- Codex: `~/.codex/config.toml` の `[tui]` に `notification_method = "osc9"` を設定します。
+
+Rex の Settings > Notifications では, System Notifications の Terminal notifications をオンにし,
+Program Activity の Done は通知だけをオフにします (名前だけの完了通知と重なるため)。
+
 ## コーディングエージェントの共通設定例
 
 Claude Code と Codex は、認証・端末固有パス・プロジェクト履歴などを実設定に

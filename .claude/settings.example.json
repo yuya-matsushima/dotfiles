@@ -102,6 +102,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.claude/hooks/notify-rex.sh",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   },
   "statusLine": {
