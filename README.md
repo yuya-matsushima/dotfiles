@@ -102,11 +102,14 @@ Claude Code / Codex / OpenCode が右ペイン (幅 40%) に並びます。も�
 
 ### Rex の通知に内容を表示する
 
-Claude Code の完了と Codex の状態報告には本文が無く, Rex の通知はセッション名などだけになります。
+Claude Code の完了, Codex の状態報告, OpenCode の質問には内容が無く, Rex の通知はセッション名や固定文だけになります。
+OpenCode は完了を報告しません。
 応答の内容も表示するため, 次の方法で本文付きの通知を送ります。
 
 - Claude Code: Stop hook の `.claude/hooks/notify-rex.sh` が応答の冒頭を送ります (`make agent_hooks` で登録)。
 - Codex: `~/.codex/config.toml` の `[tui]` に `notification_method = "osc9"` を設定します。
+- OpenCode: `.config/opencode/plugins/notify-rex` が完了時に応答の冒頭を, 質問時に質問文を送ります。
+  Rex の中では `.zshrc` が `OPENTUI_NOTIFICATION_PROTOCOL` を設定します。
 
 Rex の Settings > Notifications では, System Notifications の Terminal notifications をオンにし,
 Program Activity の Done は通知だけをオフにします (名前だけの完了通知と重なるため)。
