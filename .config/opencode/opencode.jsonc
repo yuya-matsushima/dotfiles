@@ -14,34 +14,11 @@
   },
   "permissions": [
     // ---- shell (V1 の permission.bash を V2 形式に移行) ----
-    { "action": "shell", "resource": "*", "effect": "ask" },
-    { "action": "shell", "resource": "git *", "effect": "allow" },
-    { "action": "shell", "resource": "gh api *", "effect": "allow" },
-    { "action": "shell", "resource": "gh pr *", "effect": "allow" },
-    { "action": "shell", "resource": "gh issue *", "effect": "allow" },
-    { "action": "shell", "resource": "rg *", "effect": "allow" },
-    { "action": "shell", "resource": "grep *", "effect": "allow" },
-    { "action": "shell", "resource": "find *", "effect": "allow" },
-    { "action": "shell", "resource": "ls *", "effect": "allow" },
-    { "action": "shell", "resource": "tree *", "effect": "allow" },
-    { "action": "shell", "resource": "fd *", "effect": "allow" },
-    { "action": "shell", "resource": "zoxide *", "effect": "allow" },
-    { "action": "shell", "resource": "bat *", "effect": "allow" },
+    // 未知のコマンドを ask にすると Permission needs input が多発し、Rex の
+    // 通知も鳴り続けるため、危険なコマンドだけを deny し、それ以外は許可する。
+    { "action": "shell", "resource": "*", "effect": "allow" },
     // cat は .env などの直接読み出しベクターのため deny (read ツールで代替可能)
     { "action": "shell", "resource": "cat *", "effect": "deny" },
-    { "action": "shell", "resource": "readlink *", "effect": "allow" },
-    { "action": "shell", "resource": "command -v *", "effect": "allow" },
-    { "action": "shell", "resource": "echo *", "effect": "allow" },
-    { "action": "shell", "resource": "test *", "effect": "allow" },
-    { "action": "shell", "resource": "make *", "effect": "allow" },
-    { "action": "shell", "resource": "python3 *", "effect": "allow" },
-    { "action": "shell", "resource": "shellcheck *", "effect": "allow" },
-    { "action": "shell", "resource": "luac *", "effect": "allow" },
-    { "action": "shell", "resource": "xargs *", "effect": "allow" },
-    { "action": "shell", "resource": "afplay *", "effect": "allow" },
-    { "action": "shell", "resource": "mv *", "effect": "allow" },
-    { "action": "shell", "resource": "sd *", "effect": "allow" },
-    { "action": "shell", "resource": "nvim *", "effect": "allow" },
     { "action": "shell", "resource": "git push --force *", "effect": "deny" },
     { "action": "shell", "resource": "git push -f *", "effect": "deny" },
     { "action": "shell", "resource": "git push * --force *", "effect": "deny" },
@@ -75,12 +52,18 @@
     { "action": "read", "resource": "*.envrc", "effect": "deny" },
     { "action": "read", "resource": "~/.ssh/**", "effect": "deny" },
     { "action": "read", "resource": "~/.aws/**", "effect": "deny" },
+    // pull-request skill の merge 状態ファイル (pr-*.classify.env 等) は
+    // 秘密情報ではなく shell の変数ファイルなので、.env の deny から除外する。
+    { "action": "read", "resource": "*/pull-request-merge.*", "effect": "allow" },
     // ---- edit / write / patch (V1 の permission.edit を V2 形式に移行) ----
     { "action": "edit", "resource": "*", "effect": "allow" },
     { "action": "edit", "resource": "*.env", "effect": "deny" },
     { "action": "edit", "resource": "*.env.*", "effect": "deny" },
     { "action": "edit", "resource": "*.env.example", "effect": "allow" },
     { "action": "edit", "resource": "*.envrc", "effect": "deny" },
+    // pull-request skill の merge 状態ファイル (pr-*.classify.env 等) は
+    // 秘密情報ではなく shell の変数ファイルなので、.env の deny から除外する。
+    { "action": "edit", "resource": "*/pull-request-merge.*", "effect": "allow" },
     { "action": "edit", "resource": "*.git", "effect": "deny" },
     { "action": "edit", "resource": "*.git/*", "effect": "deny" },
     // worktree の作業ツリー (<git-common-dir>/wtr/*) は git の内部データではなく
