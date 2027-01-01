@@ -124,9 +124,10 @@ assert_allow "$GUARD_APPLY" '{"tool_input":{"command":"echo hello"}}'
 echo "# agent_hooks: install / reinstall / uninstall"
 
 HOME_DIR="$WORK/home"
-mkdir -p "$HOME_DIR/.agents/hooks" "$HOME_DIR/.codex/hooks" "$HOME_DIR/.claude" \
+mkdir -p "$HOME_DIR/.agents/hooks" "$HOME_DIR/.codex/hooks" "$HOME_DIR/.claude/hooks" \
          "$HOME_DIR/.pi/agent/extensions/pi-permission-system"
 cp "$REPO_ROOT/.agents/hooks/notify-sound.sh" "$HOME_DIR/.agents/hooks/"
+cp "$REPO_ROOT/.claude/hooks/notify-rex.sh" "$HOME_DIR/.claude/hooks/"
 cp "$REPO_ROOT/.agents/hooks/force-push-verdict.sh" "$HOME_DIR/.agents/hooks/"
 cp "$REPO_ROOT/.agents/hooks/force-push-reason.sh" "$HOME_DIR/.agents/hooks/"
 cp "$GUARD_APPLY" "$HOME_DIR/.codex/hooks/"
@@ -188,6 +189,10 @@ current_case="claude shared notify-sound is registered once"
 n=$(jq '[.hooks.Notification[]?.hooks[]? | select(.command | contains(".agents/hooks/notify-sound.sh"))] | length' "$HOME_DIR/.claude/settings.json")
 if [ "$n" = "1" ]; then pass; else fail "expected 1, got $n"; fi
 
+current_case="claude notify-rex is registered once on Stop"
+n=$(jq '[.hooks.Stop[]?.hooks[]? | select(.command | contains(".claude/hooks/notify-rex.sh"))] | length' "$HOME_DIR/.claude/settings.json")
+if [ "$n" = "1" ]; then pass; else fail "expected 1, got $n"; fi
+
 current_case="codex PreToolUse has exactly 2 matcher groups"
 n=$(jq '.hooks.PreToolUse | length' "$HOME_DIR/.codex/hooks.json")
 if [ "$n" = "2" ]; then pass; else fail "expected 2, got $n"; fi
@@ -223,6 +228,10 @@ if [ "$n" = "1" ]; then pass; else fail "expected 1, got $n"; fi
 
 current_case="uninstall: claude shared notify-sound removed"
 n=$(jq '[.hooks | .. | objects | select(has("command")) | .command | select(contains(".agents/hooks/notify-sound.sh"))] | length' "$HOME_DIR/.claude/settings.json")
+if [ "$n" = "0" ]; then pass; else fail "expected 0, got $n"; fi
+
+current_case="uninstall: claude notify-rex removed"
+n=$(jq '[.hooks | .. | objects | select(has("command")) | .command | select(contains(".claude/hooks/notify-rex.sh"))] | length' "$HOME_DIR/.claude/settings.json")
 if [ "$n" = "0" ]; then pass; else fail "expected 0, got $n"; fi
 
 current_case="uninstall: codex Codex-only guards removed"

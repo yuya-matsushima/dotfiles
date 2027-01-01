@@ -4,6 +4,8 @@
 #
 # Manages:
 #   - shared notification sound (~/.agents/hooks/notify-sound.sh)
+#   - Claude Code completion notification with its content, for Rex
+#     (~/.claude/hooks/notify-rex.sh)
 #   - Codex-only protected-file and force-push guards
 #   - Pi is self-contained: the notification bridge and the force-push guard
 #     live in ~/.pi/agent/extensions/*.ts (linked by bin/link.sh)
@@ -34,6 +36,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 NOTIFY_SCRIPT="$HOME/.agents/hooks/notify-sound.sh"
+CLAUDE_NOTIFY_REX="$HOME/.claude/hooks/notify-rex.sh"
 CODEX_GUARD_APPLY="$HOME/.codex/hooks/guard-protected-apply-patch.sh"
 CODEX_GUARD_BASH="$HOME/.codex/hooks/guard-force-push.sh"
 # Claude Code / Codex / Pi の guard-force-push が共用する判定ロジックと理由文言。
@@ -47,7 +50,7 @@ PI_PERMISSION_CONFIG="$HOME/.pi/agent/extensions/pi-permission-system/config.jso
 
 if [ "$MODE" = "install" ]; then
     # Pi は macOS では使わない (bin/link.sh が link しない) ため存在検査も行わない。
-    set -- "$NOTIFY_SCRIPT" "$CODEX_GUARD_APPLY" "$CODEX_GUARD_BASH" \
+    set -- "$NOTIFY_SCRIPT" "$CLAUDE_NOTIFY_REX" "$CODEX_GUARD_APPLY" "$CODEX_GUARD_BASH" \
            "$FORCE_PUSH_VERDICT" "$FORCE_PUSH_REASON"
     if [ "$(uname -s)" != "Darwin" ]; then
         set -- "$@" "$PI_NOTIFY_SOUND" "$PI_GUARD_FORCE_PUSH" "$PI_PERMISSION_CONFIG"
@@ -67,7 +70,8 @@ fi
 CLAUDE_MARKERS='[
     "agent-status.sh",
     ".agents/hooks/notify-sound.sh",
-    ".claude/hooks/notify-sound.sh"
+    ".claude/hooks/notify-sound.sh",
+    ".claude/hooks/notify-rex.sh"
 ]'
 CODEX_MARKERS='[
     "agent-status.sh",
@@ -80,7 +84,8 @@ build_claude() {
     jq -n '
         def cmd($c): { type: "command", command: $c, timeout: 5 };
         {
-            Notification: [{ hooks: [cmd("sh ~/.agents/hooks/notify-sound.sh")] }]
+            Notification: [{ hooks: [cmd("sh ~/.agents/hooks/notify-sound.sh")] }],
+            Stop: [{ hooks: [cmd("sh ~/.claude/hooks/notify-rex.sh")] }]
         }
     '
 }

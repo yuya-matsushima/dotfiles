@@ -10,6 +10,8 @@ check_for_update_on_startup = false
 url = "https://developers.openai.com/mcp"
 
 [tui]
+# 通知に応答の内容や承認対象のコマンドを入れる (auto では Rex が本文付きの通知に対応していると判定されない)
+notification_method = "osc9"
 vim_mode_default = true
 status_line = ["model-with-reasoning", "total-input-tokens", "total-output-tokens", "context-used", "five-hour-limit", "weekly-limit", "project-name", "git-branch"]
 
