@@ -51,7 +51,6 @@ nvim --headless "+checkhealth" +qa
 - `bin/` — セットアップスクリプト群。`homebrew.sh`, `link.sh` が初期構築を担当。ランタイム・CLI ツールは `.config/mise/config.toml` で宣言的に管理 (`mise use -g` はリポジトリ内のこのファイルを書き換える)。
 - `.config/nvim/` — Neovim 設定 (Lua)。プラグイン管理は lazy.nvim、プラグイン定義は `lua/plugins/` に 1 プラグイン 1 ファイルで配置。
 - `.config/ghostty/` — Ghostty ターミナル設定 (メイン端末)。
-- `.config/yazi/` — Yazi ファイルマネージャ設定。
 - `.config/lazygit/` — Lazygit 設定。
 - `.hammerspoon/` — Hammerspoon 設定 (Lua)。`hs/` にモジュール分割、`init.lua` がエントリポイント。
 - `iterm2/`, `KensingtonWorks/`, `via/` — UI 設定やキーボードレイアウト。
@@ -113,7 +112,6 @@ nvim --headless "+checkhealth" +qa
 - **エディタ**: Neovim（メイン）, Vim（互換用）, VimR（GUI）
 - **パッケージマネージャ**: Homebrew
 - **ランタイム管理**: mise
-- **ファイルマネージャ**: Yazi
 - **Git UI**: Lazygit
 - **キーボード自動化**: Hammerspoon
 
