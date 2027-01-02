@@ -124,6 +124,11 @@ return {
       {
         'qq',
         function()
+          -- mdd は画像で描画するため quickrun の出力バッファには出せず, 分割ペインに開く
+          if vim.bo.filetype == 'markdown' then
+            require('utils.mddog').preview()
+            return
+          end
           local root = vim.bo.filetype == 'rust' and vim.fs.root(0, 'Cargo.toml')
           if not root then
             vim.cmd('QuickRun -mode n')
