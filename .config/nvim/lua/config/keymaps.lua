@@ -46,6 +46,15 @@ vim.api.nvim_create_autocmd('FileType', {
 })
 
 -- ============================================================================
+-- MARKDOWN PREVIEW IN MDDOG
+-- ============================================================================
+
+-- 右側の tmux / Rex ペインに mdd で表示する (qq からも呼ぶ)。ブラウザ表示は <leader>mp
+vim.api.nvim_create_user_command('Mddog', function()
+  require('utils.mddog').preview()
+end, { desc = 'Preview current Markdown in mddog split' })
+
+-- ============================================================================
 -- TRANSLATE TO JAPANESE (Gemini API)
 -- ============================================================================
 
