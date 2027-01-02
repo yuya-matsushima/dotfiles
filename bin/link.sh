@@ -55,6 +55,7 @@ TARGETS=( \
          ".config/rex/init.lua" \
          ".hammerspoon" \
          ".markdownlint.yml" \
+         ".config/mddog" \
          ".claude/hooks" \
          ".claude/CLAUDE.md" \
          ".claude/statusline.sh" \

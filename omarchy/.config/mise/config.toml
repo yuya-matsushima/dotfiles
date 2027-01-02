@@ -26,6 +26,8 @@ tflint = "latest"
 # @github/copilot は Homebrew cask copilot-cli に一本化
 "npm:ccusage" = "latest"
 "npm:@mermaid-lint/cli" = "latest"
+# ターミナル内の Markdown ビューア (コマンド名は mdd)。AUR / pacman に無いため GitHub Releases から入れる
+"github:qu8n/mddog" = "latest"
 
 # user scope の agent skill 管理。manifest と script は ~/.config/skills に link される。
 # グローバル設定なので $HOME を含む任意のディレクトリから実行できる。

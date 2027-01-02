@@ -1,0 +1,5 @@
+# mddog (mdd) の設定。キーは https://mddog.dev/docs/config を参照。
+# 既定から変える項目だけを書く。編集後は mdd 上で r を押すと再読み込みされる。
+
+# ターミナルの light / dark に合わせて切り替える
+theme = "light:github-light,dark:github-dark"
